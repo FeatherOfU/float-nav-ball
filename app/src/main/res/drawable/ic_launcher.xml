@@ -1,0 +1,22 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 扁平球体（无高光/阴影） -->
+    <path
+        android:fillColor="#565C66"
+        android:pathData="M54,12 A42,42 0 1 0 54,96 A42,42 0 1 0 54,12 Z" />
+    <!-- 细描边 -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#30FFFFFF"
+        android:strokeWidth="2"
+        android:pathData="M54,12 A42,42 0 1 0 54,96 A42,42 0 1 0 54,12 Z" />
+    <!-- 三横 -->
+    <path
+        android:strokeColor="#E8EAED"
+        android:strokeWidth="7"
+        android:strokeLineCap="round"
+        android:pathData="M38,42 L70,42 M38,54 L70,54 M38,66 L70,66" />
+</vector>

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">悬浮导航球</string>
+
+    <!-- 菜单动作 -->
+    <string name="action_back">返回</string>
+    <string name="action_home">主页</string>
+    <string name="action_recents">多任务</string>
+
+    <!-- 召回点设置 -->
+    <string name="recall_title">召回点设置</string>
+    <string name="recall_size">召回点大小</string>
+    <string name="recall_alpha">召回点透明度</string>
+    <string name="recall_color">召回点颜色</string>
+    <string name="color_black">黑</string>
+    <string name="color_white">白</string>
+    <string name="color_gray">灰</string>
+
+    <!-- 提示 -->
+    <string name="need_overlay_permission">请先授予「显示在其他应用上层」权限</string>
+    <string name="need_accessibility">请先开启导航无障碍服务</string>
+    <string name="accessibility_description">用于执行悬浮球的返回 / 主页 / 多任务操作，不收集、不读取任何信息。</string>
+
+    <!-- 通知 -->
+    <string name="notif_channel_name">悬浮球服务</string>
+    <string name="notif_title">悬浮导航球运行中</string>
+    <string name="notif_text">点按悬浮球快速导航</string>
+
+    <!-- 主界面 -->
+    <string name="app_subtitle">替代全面屏手势 · 返回 / 主页 / 多任务</string>
+    <string name="settings_title">悬浮球设置</string>
+    <string name="enable_float_ball">启用悬浮球</string>
+    <string name="size_label">大小</string>
+    <string name="alpha_label">透明度</string>
+    <string name="permissions_title">权限</string>
+    <string name="overlay_permission">悬浮窗权限</string>
+    <string name="a11y_permission">无障碍权限（用于执行导航动作）</string>
+    <string name="status_granted">已授权</string>
+    <string name="status_not_granted">未授权</string>
+    <string name="btn_authorize">去授权</string>
+    <string name="btn_enable">去开启</string>
+    <string name="usage_title">使用说明</string>
+    <string name="usage_1">· 按住悬浮球可拖动到任意位置</string>
+    <string name="usage_2">· 拖到左 / 右边缘松手 → 半隐藏且更透明，点一下弹出</string>
+    <string name="usage_3">· 拖到屏幕底部松手 → 彻底隐藏，底部出现召回点，点召回点唤回</string>
+    <string name="usage_4">· 点按悬浮球 → 展开 返回 / 主页 / 多任务 菜单</string>
+    <string name="usage_5">· 导航动作依赖无障碍服务，请在上方开启</string>
+</resources>

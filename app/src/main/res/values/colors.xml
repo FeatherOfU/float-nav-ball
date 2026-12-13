@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 主题色：低饱和石板灰，不抢眼 -->
+    <color name="primary">#56606E</color>
+    <color name="primary_dark">#454D59</color>
+    <color name="on_primary">#FFFFFF</color>
+    <color name="surface">#FFFBFE</color>
+    <color name="background">#F5F6F8</color>
+    <color name="text_primary">#1C1E23</color>
+    <color name="text_secondary">#676D77</color>
+    <color name="card_bg">#FFFFFF</color>
+    <color name="green_ok">#1E9E5A</color>
+    <color name="amber_warn">#C77700</color>
+</resources>
