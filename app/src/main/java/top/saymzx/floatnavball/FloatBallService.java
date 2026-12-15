@@ -30,6 +30,8 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.view.ViewConfiguration;
+import android.view.animation.DecelerateInterpolator;
+import android.view.animation.OvershootInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -73,6 +75,15 @@ public class FloatBallService extends Service
     private static final float BOTTOM_ZONE_DP = 56f;      // 底部隐藏区高度
     private static final float RECALL_SIZE_DP = 48f;      // 召回点触摸区域
     private static final float MENU_GAP_DP = 12f;
+    private static final int MENU_ANIM_MS = 170;          // 菜单进出场动画时长
+    private static final float PRESS_SCALE = 0.92f;       // 按压缩放目标
+
+    // 惯性滑行
+    private static final float VELOCITY_SLOP = 60f;       // px/s 以下视为无速度
+    private static final float MAX_FLING_VELOCITY = 4500f; // px/s 限速
+    private static final float FLING_FRICTION = 0.90f;    // 每帧(16ms)速度衰减系数
+    private static final float BOUNCE_FACTOR = 0.28f;     // 触边反弹保留比例
+    private static final long SNAP_DURATION_MS = 200L;   // 边缘/顶部吸附动画时长
 
     private WindowManager windowManager;
     private NavBallView ballView;
@@ -104,6 +115,20 @@ public class FloatBallService extends Service
     private float downRawX, downRawY;
     private float startBallX, startBallY;
     private float curBallX, curBallY;
+    private float lastMoveX, lastMoveY;   // 上一帧渲染坐标（算速度）
+    private long lastMoveTime;            // 上一帧时间戳
+    private float velX, velY;             // 松手速度 px/s
+    private final Handler flingHandler = new Handler(Looper.getMainLooper());
+    private final Runnable flingRunnable = this::flingStep;
+    private boolean flinging = false;
+    private final Handler menuHandler = new Handler(Looper.getMainLooper());
+
+    // #8 底部隐形触摸带：球隐藏时全宽可点/上滑召回，不依赖找那个小圆点
+    private View recallStrip;
+    private WindowManager.LayoutParams recallStripParams;
+    private boolean recallStripAttached = false;
+    private static final float RECALL_STRIP_H_DP = 16f;   // 贴底细带，只占系统手势区那一小条
+    private static final float RECALL_SWIPE_DP = 24f;     // 上滑超过这个距离才算召回（单纯点按不召回）
 
     // 长按悬浮球：打开应用主界面
     private final Handler longPressHandler = new Handler(Looper.getMainLooper());
@@ -167,11 +192,14 @@ public class FloatBallService extends Service
     public void onDestroy() {
         running = false;
         autoHideHandler.removeCallbacks(autoHideRunnable);
+        flingHandler.removeCallbacksAndMessages(null);
+        flinging = false;
         if (prefs != null && selfListener != null) {
             prefs.unregisterOnSharedPreferenceChangeListener(selfListener);
         }
-        removeMenu();
+        forceRemoveMenu();
         closeSidePanel(false);
+        removeRecallStrip();
         removeRecall();
         removeBall();
         longPressHandler.removeCallbacks(longPressRunnable);
@@ -195,7 +223,7 @@ public class FloatBallService extends Service
                 }
                 showBall(true);
             } else {
-                removeMenu();
+                forceRemoveMenu();
                 removeRecall();
                 removeBall();
             }
@@ -357,6 +385,8 @@ public class FloatBallService extends Service
             public boolean onTouch(View v, MotionEvent event) {
                 switch (event.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
+                        flingHandler.removeCallbacksAndMessages(null);
+                        flinging = false;
                         dragging = false;
                         longPressShown = false;
                         autoHideHandler.removeCallbacks(autoHideRunnable); // 有交互，取消回睡
@@ -364,7 +394,13 @@ public class FloatBallService extends Service
                         downRawY = mapTouchY(event.getRawY());
                         startBallX = curBallX;
                         startBallY = curBallY;
+                        lastMoveX = downRawX;
+                        lastMoveY = downRawY;
+                        lastMoveTime = event.getEventTime();
+                        velX = 0f;
+                        velY = 0f;
                         v.setPressed(true);
+                        v.animate().scaleX(0.94f).scaleY(0.94f).setDuration(80).start();
                         longPressHandler.postDelayed(longPressRunnable, 700); // 长按 0.7s 开主界面
                         return true;
 
@@ -383,6 +419,18 @@ public class FloatBallService extends Service
                             curBallX = Math.max(-ballSizePx * 0.7f,
                                     Math.min(curBallX, screenW - ballSizePx * 0.3f));
                             curBallY = Math.max(0, Math.min(curBallY, screenH - ballSizePx));
+                            // #1 跟踪瞬时速度用于松手惯性（最近一帧的 dx/dt，做简单低通）
+                            long now = event.getEventTime();
+                            float dt = (now - lastMoveTime) / 1000f;
+                            if (dt > 0f) {
+                                float instVx = (mapTouchX(event.getRawX()) - lastMoveX) / dt;
+                                float instVy = (mapTouchY(event.getRawY()) - lastMoveY) / dt;
+                                velX = velX * 0.6f + instVx * 0.4f;
+                                velY = velY * 0.6f + instVy * 0.4f;
+                            }
+                            lastMoveX = mapTouchX(event.getRawX());
+                            lastMoveY = mapTouchY(event.getRawY());
+                            lastMoveTime = now;
                             ballState = STATE_NORMAL; // 拖动中先恢复为普通态
                             updateBallWindow();
                             applyBallAlpha();
@@ -393,6 +441,8 @@ public class FloatBallService extends Service
                     case MotionEvent.ACTION_UP:
                         longPressHandler.removeCallbacks(longPressRunnable);
                         v.setPressed(false);
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(140)
+                                .setInterpolator(new OvershootInterpolator(1.2f)).start();
                         if (longPressShown) {
                             // 已打开主界面，本次不触发点击/拖拽逻辑
                         } else if (!dragging) {
@@ -405,6 +455,9 @@ public class FloatBallService extends Service
                     case MotionEvent.ACTION_CANCEL:
                         longPressHandler.removeCallbacks(longPressRunnable);
                         v.setPressed(false);
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(140).start();
+                        flingHandler.removeCallbacksAndMessages(null);
+                        flinging = false;
                         return true;
                 }
                 return false;
@@ -466,18 +519,17 @@ public class FloatBallService extends Service
 
     private void popOutFromEdge() {
         float margin = dp(12);
+        float targetX;
         if (edgeSide < 0) {
-            curBallX = margin;
+            targetX = margin;
         } else {
-            curBallX = screenW - ballSizePx - margin;
+            targetX = screenW - ballSizePx - margin;
         }
         curBallY = Math.max(0, Math.min(curBallY, screenH - ballSizePx));
         ballState = STATE_NORMAL;
         edgeSide = 0;
         applyBallAlpha();
-        updateBallWindow();
-        Prefs.savePosition(this, curBallX, curBallY);
-        scheduleAutoHideIfNeeded();
+        animateBallTo(targetX, curBallY, SNAP_DURATION_MS, true);
     }
 
     private void handleBallDrop() {
@@ -488,13 +540,50 @@ public class FloatBallService extends Service
             hideBallToRecall();
             return;
         }
-        // 顶部守卫：顶部带区是状态栏/通知栏的触摸地盘（层级比球高，应用侧无法越过），
-        // 球停在那里会抓不住；松手时自动吸附到最靠上的可控制行。
-        if (curBallY < topGuardPx()) {
-            curBallY = topGuardPx();
-            applyBallAlpha();
-            updateBallWindow();
+
+        // #1 惯性滑行：有速度时先做减速动画，落点再交给边缘吸附/顶部守卫。
+        // 直接下落在边缘内且速度很小的场景走原来的瞬时吸附，避免多余动画。
+        float vx = clamp(velX, -MAX_FLING_VELOCITY, MAX_FLING_VELOCITY);
+        float vy = clamp(velY, -MAX_FLING_VELOCITY, MAX_FLING_VELOCITY);
+        if (Math.abs(vx) >= VELOCITY_SLOP || Math.abs(vy) >= VELOCITY_SLOP) {
+            flingHandler.removeCallbacksAndMessages(null);
+            flinging = true;
+            flingStep();
+            return;
         }
+        settleBall(edgeThreshold);
+    }
+
+    /** 惯性滑行每一帧：速度按摩擦衰减，触边反弹，速度耗尽后落点交给吸附逻辑。 */
+    private void flingStep() {
+        if (!flinging || !ballAttached) return;
+        boolean bounced = false;
+        curBallX += velX * 0.016f;
+        curBallY += velY * 0.016f;
+        float minX = -ballSizePx * 0.7f;
+        float maxX = screenW - ballSizePx * 0.3f;
+        float minY = 0f;
+        float maxY = screenH - ballSizePx;
+        if (curBallX < minX) { curBallX = minX; velX = -velX * BOUNCE_FACTOR; bounced = true; }
+        if (curBallX > maxX) { curBallX = maxX; velX = -velX * BOUNCE_FACTOR; bounced = true; }
+        if (curBallY < minY) { curBallY = minY; velY = -velY * BOUNCE_FACTOR; bounced = true; }
+        if (curBallY > maxY) { curBallY = maxY; velY = -velY * BOUNCE_FACTOR; bounced = true; }
+        updateBallWindow();
+        // 速度耗尽，或回落到快速下坠阈值且已经反弹过（避免贴边无限颤抖）
+        if ((Math.abs(velX) < VELOCITY_SLOP && Math.abs(velY) < VELOCITY_SLOP)
+                || (bounced && Math.abs(velX) < VELOCITY_SLOP * 2f)) {
+            flinging = false;
+            settleBall(Math.max(dp(20), ballSizePx * 0.35f));
+            return;
+        }
+        velX *= FLING_FRICTION;
+        velY *= FLING_FRICTION;
+        flingHandler.postDelayed(flingRunnable, 16);
+    }
+
+    /** 根据当前落点决定边缘吸附 / 顶部守卫 / 普通停靠（带动画）。 */
+    private void settleBall(float edgeThreshold) {
+        // 注意：底部隐藏判定在 handleBallDrop 已经做过；这里只做边缘与顶部。
         if (curBallX < edgeThreshold) {
             snapToEdge(-1);
         } else if (curBallX + ballSizePx > screenW - edgeThreshold) {
@@ -503,23 +592,65 @@ public class FloatBallService extends Service
             ballState = STATE_NORMAL;
             edgeSide = 0;
             applyBallAlpha();
-            updateBallWindow();
-            Prefs.savePosition(this, curBallX, curBallY);
-            scheduleAutoHideIfNeeded();
+            float targetY = curBallY;
+            if (targetY < topGuardPx()) targetY = topGuardPx();
+            // 顶部守卫过渡用动画而非瞬移；普通停靠无需动画（已跟手到落点）
+            if (targetY != curBallY) {
+                animateBallTo(curBallX, targetY, SNAP_DURATION_MS, true);
+            } else {
+                updateBallWindow();
+                Prefs.savePosition(this, curBallX, curBallY);
+                scheduleAutoHideIfNeeded();
+            }
         }
     }
 
+    /** 把球平滑移动到目标位置；save=true 时动画完成后记住位置并重排回睡。 */
+    private void animateBallTo(final float targetX, final float targetY, long duration,
+                               final boolean save) {
+        final float fromX = curBallX, fromY = curBallY;
+        long start = System.currentTimeMillis();
+        flingHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                if (!ballAttached) return;
+                float t = Math.min(1f, (System.currentTimeMillis() - start) / (float) duration);
+                float eased = 1f - (float) Math.pow(1f - t, 3); // ease-out
+                curBallX = fromX + (targetX - fromX) * eased;
+                curBallY = fromY + (targetY - fromY) * eased;
+                updateBallWindow();
+                if (t < 1f) {
+                    flingHandler.postDelayed(this, 16);
+                } else {
+                    curBallX = targetX;
+                    curBallY = targetY;
+                    updateBallWindow();
+                    if (save) {
+                        Prefs.savePosition(FloatBallService.this, curBallX, curBallY);
+                        scheduleAutoHideIfNeeded();
+                    }
+                }
+            }
+        });
+    }
+
+    private static float clamp(float v, float lo, float hi) {
+        return Math.max(lo, Math.min(hi, v));
+    }
+
+    /** 顶部守卫常驻动画版：从当前位置吸附到边缘（速度衰减配合 overshoot）。 */
     private void snapToEdge(int side) {
         edgeSide = side;
         ballState = STATE_EDGE;
+        float targetX;
         if (side < 0) {
-            curBallX = -ballSizePx * (1f - EDGE_VISIBLE_FRACTION);
+            targetX = -ballSizePx * (1f - EDGE_VISIBLE_FRACTION);
         } else {
-            curBallX = screenW - ballSizePx * EDGE_VISIBLE_FRACTION;
+            targetX = screenW - ballSizePx * EDGE_VISIBLE_FRACTION;
         }
         curBallY = Math.max(0, Math.min(curBallY, screenH - ballSizePx));
         applyBallAlpha();
-        updateBallWindow();
+        animateBallTo(targetX, curBallY, SNAP_DURATION_MS, false);
     }
 
     // ---------------------------------------------------------------- 隐藏 + 召回点
@@ -530,7 +661,7 @@ public class FloatBallService extends Service
         Prefs.savePosition(this,
                 Math.max(0, Math.min(curBallX, screenW - ballSizePx)),
                 Math.max(0, Math.min(curBallY, screenH - ballSizePx)));
-        removeMenu();
+        forceRemoveMenu();
 
         // 球淡出后移除
         if (ballView != null) {
@@ -579,6 +710,8 @@ public class FloatBallService extends Service
             } catch (Exception ignored) {
             }
         }
+        // #8 同时铺一条全宽隐形触摸带：找不到小圆点时，在底部任意处点按/上滑都能召回
+        showRecallStrip();
     }
 
     private void recallBall() {
@@ -587,6 +720,7 @@ public class FloatBallService extends Service
     }
 
     private void removeRecall() {
+        removeRecallStrip();
         if (recallAttached && recallDotView != null) {
             try {
                 windowManager.removeViewImmediate(recallDotView);
@@ -596,6 +730,63 @@ public class FloatBallService extends Service
         recallAttached = false;
         recallDotView = null;
         recallParams = null;
+    }
+
+    /** #8 全宽隐形触摸带：仅拦截底部一条窄带，点按或明显上滑即召回球。 */
+    private void showRecallStrip() {
+        if (recallStripAttached) return;
+        recallStrip = new View(this);
+        // 完全透明、不绘制任何东西；只作为触摸热区
+        recallStrip.setBackgroundColor(Color.TRANSPARENT);
+
+        final float[] stripDownY = new float[1];
+        recallStrip.setOnTouchListener((v, event) -> {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    stripDownY[0] = mapTouchY(event.getRawY());
+                    return true;
+                case MotionEvent.ACTION_UP: {
+                    float dy = stripDownY[0] - mapTouchY(event.getRawY()); // >0 表示上滑
+                    if (dy >= dp(RECALL_SWIPE_DP)) { // 必须是明确上滑，单点/轻点不召回也不夺触控
+                        recallBall();
+                    }
+                    return true;
+                }
+                case MotionEvent.ACTION_MOVE:
+                    return true;
+            }
+            return true;
+        });
+
+        int stripH = (int) dp(RECALL_STRIP_H_DP);
+        recallStripParams = new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT, stripH,
+                overlayType(),
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT);
+        recallStripParams.gravity = Gravity.TOP | Gravity.START;
+        recallStripParams.x = 0;
+        recallStripParams.y = screenH - stripH;
+        applyFullDisplay(recallStripParams);
+        try {
+            windowManager.addView(recallStrip, recallStripParams);
+            recallStripAttached = true;
+        } catch (Exception ignored) {
+            recallStripAttached = false;
+        }
+    }
+
+    private void removeRecallStrip() {
+        if (recallStripAttached && recallStrip != null) {
+            try {
+                windowManager.removeViewImmediate(recallStrip);
+            } catch (Exception ignored) {
+            }
+        }
+        recallStripAttached = false;
+        recallStrip = null;
+        recallStripParams = null;
     }
 
     // ---------------------------------------------------------------- 菜单
@@ -664,6 +855,16 @@ public class FloatBallService extends Service
         applyFullDisplay(menuParams);
         windowManager.addView(menuContainer, menuParams);
         menuOpen = true;
+
+        // #6 出场：淡入 + 以球侧为锚点的轻微缩放位移，语言与侧面板统一
+        menuPanel.setAlpha(0f);
+        menuPanel.setScaleX(0.86f);
+        menuPanel.setScaleY(0.86f);
+        menuPanel.setPivotX(ballCenterX < screenW / 2f ? 0f : menuPanel.getWidth());
+        menuPanel.setPivotY(menuPanel.getHeight() / 2f);
+        menuPanel.setTranslationX(ballCenterX < screenW / 2f ? -dp(12) : dp(12));
+        menuPanel.animate().alpha(1f).scaleX(1f).scaleY(1f).translationX(0f)
+                .setDuration(MENU_ANIM_MS).setInterpolator(new OvershootInterpolator(0.8f)).start();
     }
 
     private View makeMenuItem(int iconRes, String label, int globalAction) {
@@ -703,7 +904,33 @@ public class FloatBallService extends Service
             removeMenu();
             onClick.run();
         });
+        attachPressEffect(row);
         return row;
+    }
+
+    /**
+     * #5 按压反馈：按下缩到 ~0.92、抬起/取消回弹，叠加在现有 ripple 之上。
+     * 用 OnTouchListener 而非改 background，避免破坏 RippleDrawable 的波纹。
+     */
+    private void attachPressEffect(final View view) {
+        view.setOnTouchListener((v, event) -> {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                case MotionEvent.ACTION_MOVE:
+                    if (v.getScaleX() != PRESS_SCALE) {
+                        v.animate().scaleX(PRESS_SCALE).scaleY(PRESS_SCALE)
+                                .setDuration(90).start();
+                    }
+                    break;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    v.animate().scaleX(1f).scaleY(1f)
+                            .setDuration(160).setInterpolator(new OvershootInterpolator(1.2f))
+                            .start();
+                    break;
+            }
+            return false; // 不拦截，让 onClick / ripple 照常工作
+        });
     }
 
     private void performGlobalNav(int globalAction) {
@@ -723,6 +950,40 @@ public class FloatBallService extends Service
 
     private void removeMenu() {
         if (menuOpen && menuContainer != null) {
+            final FrameLayout container = menuContainer;
+            final LinearLayout panel = menuPanel;
+            menuOpen = false;
+            menuContainer = null;
+            menuPanel = null;
+            if (panel != null) {
+                // #6 退场：反向淡出 + 轻微缩放，动画结束再移除窗口
+                panel.animate().alpha(0f).scaleX(0.9f).scaleY(0.9f)
+                        .setDuration(MENU_ANIM_MS)
+                        .setInterpolator(new DecelerateInterpolator(1.5f))
+                        .withEndAction(() -> {
+                            try {
+                                windowManager.removeViewImmediate(container);
+                            } catch (Exception ignored) {
+                            }
+                        }).start();
+            } else {
+                try {
+                    windowManager.removeViewImmediate(container);
+                } catch (Exception ignored) {
+                }
+            }
+        } else {
+            menuOpen = false;
+            menuContainer = null;
+            menuPanel = null;
+        }
+        scheduleAutoHideIfNeeded(); // 菜单收起也算"交互结束"，重新计时
+    }
+
+    /** 立即移除菜单（无动画），用于服务销毁、球体隐藏等需要干净清理的场景。 */
+    private void forceRemoveMenu() {
+        menuHandler.removeCallbacksAndMessages(null);
+        if (menuContainer != null) {
             try {
                 windowManager.removeViewImmediate(menuContainer);
             } catch (Exception ignored) {
@@ -731,7 +992,6 @@ public class FloatBallService extends Service
         menuOpen = false;
         menuContainer = null;
         menuPanel = null;
-        scheduleAutoHideIfNeeded(); // 菜单收起也算"交互结束"，重新计时
     }
 
     // ---------------------------------------------------------------- 工具
@@ -913,6 +1173,7 @@ public class FloatBallService extends Service
             closeSidePanel();
             onClick.run();
         });
+        attachPressEffect(row);
         return row;
     }
 
