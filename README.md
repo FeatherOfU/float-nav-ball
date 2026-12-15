@@ -53,6 +53,10 @@ Android 上返回、回主页、进多任务这三个操作，通常交给系统
 - Android 7.0+（API 24）；overlay 窗口类型在 API 26 以下自动回退
 - 实测环境：Android 14（Z Flip 5 改装机 + 外接 HDMI 触摸屏）
 
+## 更新日志
+
+各版本完整变更见 [CHANGELOG.md](CHANGELOG.md)，最新安装包见 [Releases](https://github.com/FeatherOfU/float-nav-ball/releases/latest)。
+
 ## 安装与构建
 
 - 直接安装 APK（见 Releases）
