@@ -32,6 +32,8 @@ import android.view.WindowManager;
 import android.view.ViewConfiguration;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.OvershootInterpolator;
+import android.animation.ArgbEvaluator;
+import android.animation.ValueAnimator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -76,7 +78,7 @@ public class FloatBallService extends Service
     private static final float RECALL_SIZE_DP = 48f;      // 召回点触摸区域
     private static final float MENU_GAP_DP = 12f;
     private static final int MENU_ANIM_MS = 170;          // 菜单进出场动画时长
-    private static final float PRESS_SCALE = 0.92f;       // 按压缩放目标
+    private static final int PRESS_ANIM_MS = 110;         // 按压底色高亮过渡时长
 
     // 惯性滑行
     private static final float VELOCITY_SLOP = 60f;       // px/s 以下视为无速度
@@ -96,6 +98,11 @@ public class FloatBallService extends Service
 
     private FrameLayout menuContainer;
     private LinearLayout menuPanel;
+    private GradientDrawable menuBg;
+    private int menuFgColor = 0xFFEDEDF2;   // 菜单前景色（文字/图标），随配色反转
+    private int menuPressColor = 0x22FFFFFF; // 按压高亮底色，随配色反转
+    private final List<TextView> menuLabelViews = new ArrayList<>();
+    private final List<ImageView> menuIconViews = new ArrayList<>();
     private boolean menuOpen = false;
 
     // 球状态
@@ -235,6 +242,8 @@ public class FloatBallService extends Service
             if (recallAttached) applyRecallStyle(recallDotView); // 召回点设置实时生效
         } else if (Prefs.KEY_PANEL_COLOR.equals(key) || Prefs.KEY_PANEL_ALPHA.equals(key)) {
             applyPanelStyle(); // 侧面板配色 / 透明度实时生效
+        } else if (Prefs.KEY_MENU_COLOR.equals(key) || Prefs.KEY_MENU_ALPHA.equals(key)) {
+            if (menuOpen) applyMenuStyle(); // 菜单配色 / 透明度实时生效
         }
     }
 
@@ -801,12 +810,14 @@ public class FloatBallService extends Service
 
         menuPanel = new LinearLayout(this);
         menuPanel.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xF526292E); // 中性深灰，扁平
-        bg.setCornerRadius(dp(16));
-        menuPanel.setBackground(bg);
+        menuBg = new GradientDrawable();
+        menuBg.setCornerRadius(dp(16));
+        menuPanel.setBackground(menuBg);
         menuPanel.setPadding((int) dp(8), (int) dp(10), (int) dp(8), (int) dp(10));
         menuPanel.setElevation(dp(6));
+        menuLabelViews.clear();
+        menuIconViews.clear();
+        applyMenuStyle(); // 应用菜单黑白灰配色 + 透明度 + 前景反转
 
         menuPanel.addView(makeMenuItem(R.drawable.ic_back, getString(R.string.action_back),
                 AccessibilityService.GLOBAL_ACTION_BACK));
@@ -867,6 +878,24 @@ public class FloatBallService extends Service
                 .setDuration(MENU_ANIM_MS).setInterpolator(new OvershootInterpolator(0.8f)).start();
     }
 
+    /** 菜单配色 / 透明度实时生效；白/灰底时前景转深色、按压高亮也转深色。 */
+    private void applyMenuStyle() {
+        if (menuBg == null) return;
+        int idx = Prefs.getMenuColorIndex(this);
+        int alpha = (int) (Prefs.getMenuAlpha(this) * 255);
+        int rgb = Prefs.paletteColorArgb(idx);
+        menuBg.setColor((alpha << 24) | (rgb & 0x00FFFFFF));
+        boolean light = Prefs.isLightPalette(idx);
+        menuFgColor = light ? 0xFF202225 : 0xFFEDEDF2;
+        // 依主人要求：白/灰底 → 按压底色用深色；黑底 → 按压底色用浅色
+        menuPressColor = light ? 0x22000000 : 0x22FFFFFF;
+        for (TextView tv : menuLabelViews) tv.setTextColor(menuFgColor);
+        for (ImageView iv : menuIconViews) {
+            if (light) iv.setColorFilter(0xFF202225);
+            else iv.clearColorFilter();
+        }
+    }
+
     private View makeMenuItem(int iconRes, String label, int globalAction) {
         return makeMenuItem(iconRes, label, () -> performGlobalNav(globalAction));
     }
@@ -877,11 +906,8 @@ public class FloatBallService extends Service
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding((int) dp(10), (int) dp(9), (int) dp(14), (int) dp(9));
         GradientDrawable itemBg = new GradientDrawable();
-        itemBg.setColor(0x00000000);
         itemBg.setCornerRadius(dp(12));
-        RippleDrawable ripple = new RippleDrawable(
-                android.content.res.ColorStateList.valueOf(0x33FFFFFF), itemBg, null);
-        row.setBackground(ripple);
+        row.setBackground(itemBg); // 按压高亮直接改这个 drawable 的颜色
 
         ImageView icon = new ImageView(this);
         icon.setImageResource(iconRes);
@@ -890,47 +916,56 @@ public class FloatBallService extends Service
         icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         icon.setPadding((int) dp(6), (int) dp(6), (int) dp(6), (int) dp(6));
         row.addView(icon, iconLp);
+        menuIconViews.add(icon);
 
         TextView tv = new TextView(this);
         tv.setText(label);
-        tv.setTextColor(0xFFEDEDF2);
+        tv.setTextColor(menuFgColor);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         LinearLayout.LayoutParams tvLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tvLp.leftMargin = (int) dp(10);
         row.addView(tv, tvLp);
+        menuLabelViews.add(tv);
 
         row.setOnClickListener(v -> {
             removeMenu();
             onClick.run();
         });
-        attachPressEffect(row);
+        attachPressHighlight(row, itemBg);
         return row;
     }
 
     /**
-     * #5 按压反馈：按下缩到 ~0.92、抬起/取消回弹，叠加在现有 ripple 之上。
-     * 用 OnTouchListener 而非改 background，避免破坏 RippleDrawable 的波纹。
+     * #5 按压反馈（方案2）：按下时行底色淡入为按压高亮色，抬起淡出回透明。
+     * 高亮色由配色决定——白/灰底用深色、黑底用浅色，不动尺寸不缩放。
      */
-    private void attachPressEffect(final View view) {
+    private void attachPressHighlight(final View view, final GradientDrawable bg) {
+        attachPressHighlight(view, bg, false);
+    }
+
+    private void attachPressHighlight(final View view, final GradientDrawable bg, final boolean panel) {
         view.setOnTouchListener((v, event) -> {
+            int hi = panel ? panelPressColor : menuPressColor;
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                 case MotionEvent.ACTION_MOVE:
-                    if (v.getScaleX() != PRESS_SCALE) {
-                        v.animate().scaleX(PRESS_SCALE).scaleY(PRESS_SCALE)
-                                .setDuration(90).start();
-                    }
+                    animateDrawableColor(bg, Color.TRANSPARENT, hi);
                     break;
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
-                    v.animate().scaleX(1f).scaleY(1f)
-                            .setDuration(160).setInterpolator(new OvershootInterpolator(1.2f))
-                            .start();
+                    animateDrawableColor(bg, hi, Color.TRANSPARENT);
                     break;
             }
-            return false; // 不拦截，让 onClick / ripple 照常工作
+            return false; // 不拦截，让 onClick 照常工作
         });
+    }
+
+    /** 用 ValueAnimator 在两色间过渡 GradientDrawable 的填充色。 */
+    private void animateDrawableColor(final GradientDrawable bg, int from, int to) {
+        ValueAnimator anim = ValueAnimator.ofObject(new ArgbEvaluator(), from, to);
+        anim.addUpdateListener(a -> bg.setColor((Integer) a.getAnimatedValue()));
+        anim.setDuration(PRESS_ANIM_MS).start();
     }
 
     private void performGlobalNav(int globalAction) {
@@ -1001,6 +1036,7 @@ public class FloatBallService extends Service
     private FrameLayout panelContainer;
     private LinearLayout strip;
     private GradientDrawable stripBg;
+    private int panelPressColor = 0x22FFFFFF;
     private final List<ImageView> quickIconViews = new ArrayList<>();
     private boolean panelOpen = false;
 
@@ -1122,6 +1158,8 @@ public class FloatBallService extends Service
         int rgb = Prefs.panelColorArgb(idx);
         stripBg.setColor((alpha << 24) | (rgb & 0x00FFFFFF));
         boolean invertIcons = (idx == Prefs.COLOR_WHITE);
+        // 白/灰底 → 按压底色用深色；黑底 → 用浅色
+        panelPressColor = Prefs.isLightPalette(idx) ? 0x22000000 : 0x22FFFFFF;
         for (ImageView iv : quickIconViews) {
             // 注意：不能用三元 ? null : int —— 会编译成 setColorFilter(int) 并在拆箱 null 时 NPE
             if (invertIcons) iv.setColorFilter(0xFF202225);
@@ -1159,8 +1197,7 @@ public class FloatBallService extends Service
         GradientDrawable itemBg = new GradientDrawable();
         itemBg.setColor(0x00000000);
         itemBg.setCornerRadius(dp(12));
-        row.setBackground(new RippleDrawable(
-                android.content.res.ColorStateList.valueOf(0x33FFFFFF), itemBg, null));
+        row.setBackground(itemBg); // 按压高亮直接改这个 drawable 的颜色
 
         ImageView iconView = new ImageView(this);
         int box = (int) dp(24);
@@ -1173,7 +1210,7 @@ public class FloatBallService extends Service
             closeSidePanel();
             onClick.run();
         });
-        attachPressEffect(row);
+        attachPressHighlight(row, itemBg, true);
         return row;
     }
 

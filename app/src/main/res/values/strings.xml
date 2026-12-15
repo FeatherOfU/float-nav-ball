@@ -63,4 +63,7 @@
     <string name="usage_7">· 长按悬浮球 → 打开本应用主界面</string>
     <string name="panel_color">侧面板颜色</string>
     <string name="panel_alpha_label">侧面板透明度</string>
+    <string name="menu_card_title">球菜单配色</string>
+    <string name="menu_color">菜单颜色</string>
+    <string name="menu_alpha_label">菜单透明度</string>
 </resources>

@@ -41,6 +41,7 @@ public class MainActivity extends AppCompatActivity {
         setupButtons();
         setupPanelApps();
         setupPanelStyle();
+        setupMenuStyle();
         requestNotifPermissionIfNeeded();
     }
 
@@ -136,6 +137,36 @@ public class MainActivity extends AppCompatActivity {
         binding.btnPanelColorGray.setAlpha(idx == Prefs.COLOR_GRAY ? 1f : 0.4f);
     }
 
+    private void setupMenuStyle() {
+        binding.sliderMenuAlpha.setValueFrom(Prefs.MIN_MENU_ALPHA * 100f);
+        binding.sliderMenuAlpha.setValueTo(Prefs.MAX_MENU_ALPHA * 100f);
+        binding.sliderMenuAlpha.setStepSize(1f);
+        binding.sliderMenuAlpha.setValue(Prefs.getMenuAlpha(this) * 100f);
+        binding.sliderMenuAlpha.addOnChangeListener((s, v, fromUser) -> {
+            if (fromUser) Prefs.setMenuAlpha(this, v / 100f);
+        });
+        binding.btnMenuColorBlack.setOnClickListener(v -> {
+            Prefs.setMenuColorIndex(this, Prefs.COLOR_BLACK);
+            refreshMenuColorButtons();
+        });
+        binding.btnMenuColorWhite.setOnClickListener(v -> {
+            Prefs.setMenuColorIndex(this, Prefs.COLOR_WHITE);
+            refreshMenuColorButtons();
+        });
+        binding.btnMenuColorGray.setOnClickListener(v -> {
+            Prefs.setMenuColorIndex(this, Prefs.COLOR_GRAY);
+            refreshMenuColorButtons();
+        });
+        refreshMenuColorButtons();
+    }
+
+    private void refreshMenuColorButtons() {
+        int idx = Prefs.getMenuColorIndex(this);
+        binding.btnMenuColorBlack.setAlpha(idx == Prefs.COLOR_BLACK ? 1f : 0.4f);
+        binding.btnMenuColorWhite.setAlpha(idx == Prefs.COLOR_WHITE ? 1f : 0.4f);
+        binding.btnMenuColorGray.setAlpha(idx == Prefs.COLOR_GRAY ? 1f : 0.4f);
+    }
+
     private void refreshColorButtons() {
         int idx = Prefs.getRecallColorIndex(this);
         binding.btnColorBlack.setAlpha(idx == Prefs.COLOR_BLACK ? 1f : 0.4f);
@@ -217,6 +248,7 @@ public class MainActivity extends AppCompatActivity {
         super.onResume();
         refreshPermissionStatus();
         refreshColorButtons();
+        refreshMenuColorButtons();
         // 保险：已启用但服务没在跑（被杀/重装/开机漏启）时，打开应用即复活悬浮球
         if (Prefs.isEnabled(this) && !FloatBallService.isRunning()
                 && Settings.canDrawOverlays(this)) {

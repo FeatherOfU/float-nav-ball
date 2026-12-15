@@ -158,6 +158,43 @@ public final class Prefs {
         }
     }
 
+    // ---- 球菜单 ----
+    public static final String KEY_MENU_COLOR = "menu_color";
+    public static final String KEY_MENU_ALPHA = "menu_alpha";
+
+    public static final float DEFAULT_MENU_ALPHA = 0.96f;
+    public static final float MIN_MENU_ALPHA = 0.30f;
+    public static final float MAX_MENU_ALPHA = 1.0f;
+
+    public static int getMenuColorIndex(Context ctx) {
+        // 默认跟随侧面板配色，保持两者视觉语言一致
+        return clampInt(get(ctx).getInt(KEY_MENU_COLOR, getPanelColorIndex(ctx)), 0, 2);
+    }
+
+    public static void setMenuColorIndex(Context ctx, int index) {
+        get(ctx).edit().putInt(KEY_MENU_COLOR, clampInt(index, 0, 2)).apply();
+    }
+
+    public static float getMenuAlpha(Context ctx) {
+        return clamp(get(ctx).getFloat(KEY_MENU_ALPHA, DEFAULT_MENU_ALPHA),
+                MIN_MENU_ALPHA, MAX_MENU_ALPHA);
+    }
+
+    public static void setMenuAlpha(Context ctx, float alpha) {
+        get(ctx).edit().putFloat(KEY_MENU_ALPHA,
+                clamp(alpha, MIN_MENU_ALPHA, MAX_MENU_ALPHA)).apply();
+    }
+
+    /** 调色板统一取色：黑 / 白 / 灰。菜单与侧面板共用。 */
+    public static int paletteColorArgb(int index) {
+        return panelColorArgb(index);
+    }
+
+    /** 浅色底（白/灰）时用深色按压高亮，深色底（黑）时用浅色按压高亮。 */
+    public static boolean isLightPalette(int index) {
+        return index == COLOR_WHITE || index == COLOR_GRAY;
+    }
+
     private static int clampInt(int v, int lo, int hi) {
         return Math.max(lo, Math.min(hi, v));
     }
