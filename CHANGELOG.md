@@ -2,12 +2,7 @@
 
 悬浮导航球 FloatNavBall 的全部版本变更。格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循语义化版本。
 
-## [Unreleased]
-
-### 待加入
-- **球手势系统**（规划中，代号「史诗级悬浮球功能增强」）：双击返回、长按回桌面、长按+上滑多任务、长按+下滑通知栏、长按+左滑面板、长按+右滑（待定，建议打开设置）；后续支持手势自定义。
-
-## [1.5.0] — 未发布（当前工作版本）
+## [1.5.0] — 2026-12-15
 
 ### 变更
 - 全新安装的默认视觉统一：球体 / 球菜单 / 侧面板颜色默认白色、透明度默认 85%；召回点保持灰色、透明度 90%。（仅影响全新安装，已有用户的设置不变。）
@@ -69,7 +64,6 @@
 - 触摸坐标校准：自动应对外接触摸屏 / 分辨率 override 造成的坐标空间错位。
 - 顶部守卫：球避开状态栏 / 通知栏触摸带区（系统窗口层级高于悬浮窗）。
 
-[Unreleased]: https://github.com/FeatherOfU/float-nav-ball/compare/v1.4.0...HEAD
 [1.5.0]: https://github.com/FeatherOfU/float-nav-ball/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/FeatherOfU/float-nav-ball/compare/v1.3.2...v1.4.0
 [1.3.2]: https://github.com/FeatherOfU/float-nav-ball/compare/v1.1.0...v1.3.2
