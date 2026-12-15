@@ -2,10 +2,12 @@
 
 悬浮导航球 FloatNavBall 的全部版本变更。格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循语义化版本。
 
-## [1.5.0] — 2026-12-15
+## [1.5.1] — 2026-12-15
 
 ### 修复
 - 球偶发"点着点着自己消失、且底部上滑唤不回"：根因是隐藏淡出动画的 `withEndAction` 与召回操作竞态，回调把刚召回的球再次移除，导致窗口与内部状态不一致。修复：加显示代次令牌使旧动画回调失效、`showBall` 取消残留动画并按实际附加状态幂等重建窗口；召回带改为点按即召回（原先要求上滑 24dp，窄带内难以完成）。
+
+## [1.5.0] — 2026-12-15
 
 ### 变更
 - 全新安装的默认视觉统一：球体 / 球菜单 / 侧面板颜色默认白色、透明度默认 85%；召回点保持灰色、透明度 90%。（仅影响全新安装，已有用户的设置不变。）
@@ -67,6 +69,7 @@
 - 触摸坐标校准：自动应对外接触摸屏 / 分辨率 override 造成的坐标空间错位。
 - 顶部守卫：球避开状态栏 / 通知栏触摸带区（系统窗口层级高于悬浮窗）。
 
+[1.5.1]: https://github.com/FeatherOfU/float-nav-ball/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/FeatherOfU/float-nav-ball/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/FeatherOfU/float-nav-ball/compare/v1.3.2...v1.4.0
 [1.3.2]: https://github.com/FeatherOfU/float-nav-ball/compare/v1.1.0...v1.3.2
