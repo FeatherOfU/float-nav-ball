@@ -1074,7 +1074,7 @@ public class FloatBallService extends Service
         updateScreenSize();
 
         // #2 宽度 = 整体缩放因子（图标/内边距/圆角同步绑定），高度 = 竖条长度百分比
-        panelScale = Prefs.getPanelWidthDp(this) / Prefs.DEFAULT_PANEL_WIDTH_DP;
+        panelScale = Prefs.getPanelWidthDp(this) / Prefs.PANEL_SCALE_BASE_DP;
 
         panelContainer = new FrameLayout(this);
         panelContainer.setBackgroundColor(Color.TRANSPARENT);

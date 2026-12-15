@@ -246,10 +246,11 @@ public final class Prefs {
     public static final String KEY_PANEL_WIDTH_DP = "panel_width_dp";
     public static final String KEY_PANEL_HEIGHT_PCT = "panel_height_pct";
 
-    public static final float DEFAULT_PANEL_WIDTH_DP = 48f;
+    public static final float DEFAULT_PANEL_WIDTH_DP = 60f;
+    public static final float PANEL_SCALE_BASE_DP = 48f; // 图标/内边距缩放基准（固定，不随默认值变）
     public static final float MIN_PANEL_WIDTH_DP = 40f;
     public static final float MAX_PANEL_WIDTH_DP = 80f;
-    public static final float DEFAULT_PANEL_HEIGHT_PCT = 1.0f; // 占可用高度比例，1=满高
+    public static final float DEFAULT_PANEL_HEIGHT_PCT = 0.70f; // 占可用高度比例
     public static final float MIN_PANEL_HEIGHT_PCT = 0.3f;
     public static final float MAX_PANEL_HEIGHT_PCT = 1.0f;
 
