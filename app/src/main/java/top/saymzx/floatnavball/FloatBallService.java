@@ -112,6 +112,9 @@ public class FloatBallService extends Service
     private int ballState = STATE_NORMAL;
     private int edgeSide = 0; // -1 左, 1 右
 
+    /** 球显示/隐藏代次令牌：每次 showBall 递增，使旧的淡出动画回调失效（防召回竞态）。 */
+    private int ballGeneration = 0;
+
     private float ballSizePx;
     private float normalAlpha;
     private int screenW, screenH;
@@ -279,9 +282,15 @@ public class FloatBallService extends Service
 
     private void showBall(boolean animateIn) {
         if (!Settings.canDrawOverlays(this)) return;
+        // 关键修复：取消淡出/缩放等残留动画，避免它们的 withEndAction 在召回后
+        // 又把刚显示的球 remove 掉（曾导致球消失且无法召回）。
+        flingHandler.removeCallbacksAndMessages(null);
+        flinging = false;
+        ballGeneration++; // 旧淡出动画的 withEndAction 见到代次变化会放弃移除球
         applySizeAndAlphaValuesOnly();
 
         if (ballView == null) ballView = createBallView();
+        else ballView.animate().cancel(); // 取消该 View 上所有进行中的属性动画
 
         // 恢复位置（始终恢复为完全可见的普通态）
         float[] def = defaultBallPosition();
@@ -295,12 +304,25 @@ public class FloatBallService extends Service
             curBallY = topGuardPx(); // 恢复位置时也避开顶部带区
         }
 
-        if (!ballAttached) {
+        // 幂等：若服务标记已附加、但 View 实际已不在窗口层级（淡出动画的
+        // withEndAction 竞态移除），则重建窗口；正常情况沿用 updateViewLayout。
+        boolean reallyAttached = ballAttached && ballView.isAttachedToWindow();
+        if (!reallyAttached) {
+            if (ballAttached) {
+                try {
+                    windowManager.removeViewImmediate(ballView);
+                } catch (Exception ignored) {
+                }
+            }
             ballParams = buildBallParams();
             ballParams.x = (int) curBallX;
             ballParams.y = (int) curBallY;
-            windowManager.addView(ballView, ballParams);
-            ballAttached = true;
+            try {
+                windowManager.addView(ballView, ballParams);
+                ballAttached = true;
+            } catch (Exception ignored) {
+                ballAttached = false;
+            }
         } else {
             updateBallWindow();
         }
@@ -693,14 +715,18 @@ public class FloatBallService extends Service
         // 若复用同一个 ViewPropertyAnimator，淡出会继承 overshoot 使 alpha 瞬间冲过 0，
         // 表现得像"直接消失"。这里显式用普通插值器做 180ms 淡出 + 轻微收缩，与召回淡入呼应。
         final NavBallView fading = ballView;
+        final int gen = ballGeneration;
         if (fading != null) {
             fading.animate().cancel();
             fading.animate().alpha(0f).scaleX(0.92f).scaleY(0.92f)
                     .setDuration(180)
                     .setInterpolator(new DecelerateInterpolator())
                     .withEndAction(() -> {
-                        // 期间若被召回并重新显示，不要误删新显示的球
-                        if (ballView == fading) removeBallViewOnly();
+                        // 只有代次未变（期间没有被召回/重建）才移除球。
+                        // 一旦 showBall 递增令牌，这个回调就放弃移除，避免把召回的球又删掉。
+                        if (gen == ballGeneration && ballView == fading) {
+                            removeBallViewOnly();
+                        }
                     }).start();
         } else {
             removeBallViewOnly();
@@ -782,10 +808,9 @@ public class FloatBallService extends Service
                     stripDownY[0] = mapTouchY(event.getRawY());
                     return true;
                 case MotionEvent.ACTION_UP: {
-                    float dy = stripDownY[0] - mapTouchY(event.getRawY()); // >0 表示上滑
-                    if (dy >= dp(RECALL_SWIPE_DP)) { // 必须是明确上滑，单点/轻点不召回也不夺触控
-                        recallBall();
-                    }
+                    // 点按即召回（最兜底、最不易失败）；上滑更不用说。
+                    // 这条带只有贴底 16dp、位于系统手势区，点按召回不会额外抢占应用可交互区域。
+                    recallBall();
                     return true;
                 }
                 case MotionEvent.ACTION_MOVE:
