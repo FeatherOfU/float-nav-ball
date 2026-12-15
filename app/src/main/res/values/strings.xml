@@ -6,6 +6,8 @@
     <string name="action_back">返回</string>
     <string name="action_home">主页</string>
     <string name="action_recents">多任务</string>
+    <string name="action_notifications">通知栏</string>
+    <string name="nav_fail">系统未响应导航动作</string>
 
     <!-- 召回点设置 -->
     <string name="recall_title">召回点设置</string>
@@ -19,7 +21,7 @@
     <!-- 提示 -->
     <string name="need_overlay_permission">请先授予「显示在其他应用上层」权限</string>
     <string name="need_accessibility">请先开启导航无障碍服务</string>
-    <string name="accessibility_description">用于执行悬浮球的返回 / 主页 / 多任务操作，不收集、不读取任何信息。</string>
+    <string name="accessibility_description">用于执行悬浮球的返回 / 主页 / 多任务 / 通知栏操作，不收集、不读取任何信息。</string>
 
     <!-- 通知 -->
     <string name="notif_channel_name">悬浮球服务</string>
@@ -27,7 +29,7 @@
     <string name="notif_text">点按悬浮球快速导航</string>
 
     <!-- 主界面 -->
-    <string name="app_subtitle">替代全面屏手势 · 返回 / 主页 / 多任务</string>
+    <string name="app_subtitle">替代全面屏手势 · 返回 / 主页 / 多任务 / 通知栏</string>
     <string name="settings_title">悬浮球设置</string>
     <string name="enable_float_ball">启用悬浮球</string>
     <string name="size_label">大小</string>
@@ -43,6 +45,6 @@
     <string name="usage_1">· 按住悬浮球可拖动到任意位置</string>
     <string name="usage_2">· 拖到左 / 右边缘松手 → 半隐藏且更透明，点一下弹出</string>
     <string name="usage_3">· 拖到屏幕底部松手 → 彻底隐藏，底部出现召回点，点召回点唤回</string>
-    <string name="usage_4">· 点按悬浮球 → 展开 返回 / 主页 / 多任务 菜单</string>
+    <string name="usage_4">· 点按悬浮球 → 展开 返回 / 主页 / 多任务 / 通知栏 菜单</string>
     <string name="usage_5">· 导航动作依赖无障碍服务，请在上方开启</string>
 </resources>

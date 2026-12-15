@@ -687,6 +687,8 @@ public class FloatBallService extends Service
                 AccessibilityService.GLOBAL_ACTION_HOME));
         menuPanel.addView(makeMenuItem(R.drawable.ic_recents, getString(R.string.action_recents),
                 AccessibilityService.GLOBAL_ACTION_RECENTS));
+        menuPanel.addView(makeMenuItem(R.drawable.ic_shade, getString(R.string.action_notifications),
+                AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS));
 
         // 预测量以便精确定位
         menuPanel.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
@@ -764,7 +766,11 @@ public class FloatBallService extends Service
 
     private void performGlobalNav(int globalAction) {
         if (NavBallAccessibilityService.isAvailable()) {
-            NavBallAccessibilityService.getInstance().performNav(globalAction);
+            boolean ok = NavBallAccessibilityService.getInstance().performNav(globalAction);
+            if (!ok) {
+                // 个别 ROM 的 SystemUI 不响应全局动作时给个提示，不做手势模拟回退
+                Toast.makeText(this, R.string.nav_fail, Toast.LENGTH_LONG).show();
+            }
         } else {
             Toast.makeText(this, R.string.need_accessibility, Toast.LENGTH_LONG).show();
             Intent i = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
