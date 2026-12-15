@@ -685,9 +685,19 @@ public class FloatBallService extends Service
                 Math.max(0, Math.min(curBallY, screenH - ballSizePx)));
         forceRemoveMenu();
 
-        // 球淡出后移除
-        if (ballView != null) {
-            ballView.animate().alpha(0f).setDuration(160).withEndAction(this::removeBallViewOnly).start();
+        // 球淡出后移除。先 cancel 掉 ACTION_UP 遗留的缩放动画——它带着 OvershootInterpolator，
+        // 若复用同一个 ViewPropertyAnimator，淡出会继承 overshoot 使 alpha 瞬间冲过 0，
+        // 表现得像"直接消失"。这里显式用普通插值器做 180ms 淡出 + 轻微收缩，与召回淡入呼应。
+        final NavBallView fading = ballView;
+        if (fading != null) {
+            fading.animate().cancel();
+            fading.animate().alpha(0f).scaleX(0.92f).scaleY(0.92f)
+                    .setDuration(180)
+                    .setInterpolator(new DecelerateInterpolator())
+                    .withEndAction(() -> {
+                        // 期间若被召回并重新显示，不要误删新显示的球
+                        if (ballView == fading) removeBallViewOnly();
+                    }).start();
         } else {
             removeBallViewOnly();
         }
