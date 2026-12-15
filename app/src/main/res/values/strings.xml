@@ -65,6 +65,12 @@
     <string name="panel_alpha_label">侧面板透明度</string>
     <string name="ball_card_title">悬浮球配色</string>
     <string name="ball_color">球体颜色</string>
+    <string name="left_edge_behavior">左边缘行为</string>
+    <string name="right_edge_behavior">右边缘行为</string>
+    <string name="edge_half_hide">半隐藏</string>
+    <string name="edge_recall">召回点</string>
+    <string name="panel_width_label">面板宽度（图标同步缩放）</string>
+    <string name="panel_height_label">面板长度</string>
     <string name="menu_card_title">球菜单设置</string>
     <string name="menu_color">菜单颜色</string>
     <string name="menu_alpha_label">菜单透明度</string>

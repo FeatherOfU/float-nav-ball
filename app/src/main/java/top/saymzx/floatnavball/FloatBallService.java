@@ -609,9 +609,11 @@ public class FloatBallService extends Service
     private void settleBall(float edgeThreshold) {
         // 注意：底部隐藏判定在 handleBallDrop 已经做过；这里只做边缘与顶部。
         if (curBallX < edgeThreshold) {
-            snapToEdge(-1);
+            if (Prefs.getLeftEdgeBehavior(this) == Prefs.EDGE_RECALL) hideBallToRecall();
+            else snapToEdge(-1);
         } else if (curBallX + ballSizePx > screenW - edgeThreshold) {
-            snapToEdge(1);
+            if (Prefs.getRightEdgeBehavior(this) == Prefs.EDGE_RECALL) hideBallToRecall();
+            else snapToEdge(1);
         } else {
             ballState = STATE_NORMAL;
             edgeSide = 0;
@@ -1065,10 +1067,14 @@ public class FloatBallService extends Service
     private int panelPressColor = 0x22FFFFFF;
     private final List<ImageView> quickIconViews = new ArrayList<>();
     private boolean panelOpen = false;
+    private float panelScale = 1f; // 面板宽度相对基准 48dp 的缩放因子，图标/内边距/圆角统一绑定
 
     private void openSidePanel() {
         if (panelOpen || !Settings.canDrawOverlays(this)) return;
         updateScreenSize();
+
+        // #2 宽度 = 整体缩放因子（图标/内边距/圆角同步绑定），高度 = 竖条长度百分比
+        panelScale = Prefs.getPanelWidthDp(this) / Prefs.DEFAULT_PANEL_WIDTH_DP;
 
         panelContainer = new FrameLayout(this);
         panelContainer.setBackgroundColor(Color.TRANSPARENT);
@@ -1079,9 +1085,10 @@ public class FloatBallService extends Service
         strip.setOrientation(LinearLayout.VERTICAL);
         strip.setGravity(Gravity.CENTER_HORIZONTAL);
         stripBg = new GradientDrawable();
-        stripBg.setCornerRadius(dp(20));
+        stripBg.setCornerRadius(dp(20 * panelScale));
         strip.setBackground(stripBg);
-        strip.setPadding((int) dp(6), (int) dp(8), (int) dp(6), (int) dp(8));
+        strip.setPadding((int) dp(6 * panelScale), (int) dp(8 * panelScale),
+                (int) dp(6 * panelScale), (int) dp(8 * panelScale));
 
         // 顶部固定常驻：四个快键
         if (Build.VERSION.SDK_INT >= 28) {
@@ -1114,15 +1121,13 @@ public class FloatBallService extends Service
         strip.addView(scroll, splp);
         applyPanelStyle();
 
-        // 定位：右缘、y 轴居中（上下等距），顶部间距同时避开状态栏文字带
-        int stripW = (int) dp(48);
-        int sideMargin = (int) dp(76);
-        int stripH = screenH - sideMargin * 2;
-        int topMargin = sideMargin;
-        if (stripH < dp(240)) { // 极矮屏兜底：居中且至少 240dp
-            stripH = (int) dp(240);
-            topMargin = Math.max((int) dp(8), (screenH - stripH) / 2);
-        }
+        // 定位：右缘。上界贴着状态栏下方留一点空隙；长度按百分比，在可用区间内居中。
+        int stripW = (int) dp(Prefs.getPanelWidthDp(this));
+        int topBound = statusBarHeightPx() + (int) dp(8); // 状态栏下留 8dp 空隙
+        int bottomBound = screenH - (int) dp(40);         // 底部留 40dp
+        int availH = Math.max((int) dp(240), bottomBound - topBound);
+        int stripH = (int) (availH * Prefs.getPanelHeightPct(this));
+        int topMargin = topBound + (availH - stripH) / 2;
         FrameLayout.LayoutParams slp = new FrameLayout.LayoutParams(stripW, stripH);
         slp.gravity = Gravity.TOP | Gravity.START;
         slp.leftMargin = screenW - stripW - (int) dp(8);
@@ -1223,15 +1228,15 @@ public class FloatBallService extends Service
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.VERTICAL);
         row.setGravity(Gravity.CENTER);
-        int pad = (int) dp(6);
+        int pad = (int) dp(6 * panelScale);
         row.setPadding(pad, pad, pad, pad);
         GradientDrawable itemBg = new GradientDrawable();
         itemBg.setColor(0x00000000);
-        itemBg.setCornerRadius(dp(12));
+        itemBg.setCornerRadius(dp(12 * panelScale));
         row.setBackground(itemBg); // 按压高亮直接改这个 drawable 的颜色
 
         ImageView iconView = new ImageView(this);
-        int box = (int) dp(24);
+        int box = (int) dp(24 * panelScale);
         iconView.setImageDrawable(icon);
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(box, box);
         row.addView(iconView, ilp);
@@ -1248,9 +1253,9 @@ public class FloatBallService extends Service
     private View makePanelDivider() {
         View v = new View(this);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, (int) dp(1));
-        lp.topMargin = (int) dp(4);
-        lp.bottomMargin = (int) dp(4);
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, (int) dp(1 * panelScale)));
+        lp.topMargin = (int) dp(4 * panelScale);
+        lp.bottomMargin = (int) dp(4 * panelScale);
         v.setLayoutParams(lp);
         panelDivider = v; // 颜色由 applyPanelStyle 按白/灰/黑底反转
         return v;
@@ -1370,6 +1375,13 @@ public class FloatBallService extends Service
 
     private float dp(float v) {
         return v * getResources().getDisplayMetrics().density;
+    }
+
+    /** 真实状态栏高度（px）；取不到时回退 24dp。用于面板顶部避开状态栏。 */
+    private int statusBarHeightPx() {
+        int id = getResources().getIdentifier("status_bar_height", "dimen", "android");
+        int h = id > 0 ? getResources().getDimensionPixelSize(id) : 0;
+        return h > 0 ? h : (int) dp(24);
     }
 
     private void createNotificationChannel() {

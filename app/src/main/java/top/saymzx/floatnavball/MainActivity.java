@@ -41,8 +41,10 @@ public class MainActivity extends AppCompatActivity {
         setupButtons();
         setupPanelApps();
         setupPanelStyle();
+        setupPanelSize();
         setupMenuStyle();
         setupBallColor();
+        setupEdgeBehavior();
         requestNotifPermissionIfNeeded();
     }
 
@@ -201,6 +203,53 @@ public class MainActivity extends AppCompatActivity {
         binding.btnColorGray.setAlpha(idx == Prefs.COLOR_GRAY ? 1f : 0.4f);
     }
 
+    private void setupEdgeBehavior() {
+        binding.btnLeftHalfHide.setOnClickListener(v -> {
+            Prefs.setLeftEdgeBehavior(this, Prefs.EDGE_HALF_HIDE);
+            refreshEdgeButtons();
+        });
+        binding.btnLeftRecall.setOnClickListener(v -> {
+            Prefs.setLeftEdgeBehavior(this, Prefs.EDGE_RECALL);
+            refreshEdgeButtons();
+        });
+        binding.btnRightHalfHide.setOnClickListener(v -> {
+            Prefs.setRightEdgeBehavior(this, Prefs.EDGE_HALF_HIDE);
+            refreshEdgeButtons();
+        });
+        binding.btnRightRecall.setOnClickListener(v -> {
+            Prefs.setRightEdgeBehavior(this, Prefs.EDGE_RECALL);
+            refreshEdgeButtons();
+        });
+        refreshEdgeButtons();
+    }
+
+    private void refreshEdgeButtons() {
+        boolean leftHalf = Prefs.getLeftEdgeBehavior(this) == Prefs.EDGE_HALF_HIDE;
+        binding.btnLeftHalfHide.setAlpha(leftHalf ? 1f : 0.4f);
+        binding.btnLeftRecall.setAlpha(leftHalf ? 0.4f : 1f);
+        boolean rightHalf = Prefs.getRightEdgeBehavior(this) == Prefs.EDGE_HALF_HIDE;
+        binding.btnRightHalfHide.setAlpha(rightHalf ? 1f : 0.4f);
+        binding.btnRightRecall.setAlpha(rightHalf ? 0.4f : 1f);
+    }
+
+    private void setupPanelSize() {
+        binding.sliderPanelWidth.setValueFrom(Prefs.MIN_PANEL_WIDTH_DP);
+        binding.sliderPanelWidth.setValueTo(Prefs.MAX_PANEL_WIDTH_DP);
+        binding.sliderPanelWidth.setStepSize(1f);
+        binding.sliderPanelWidth.setValue(Math.round(Prefs.getPanelWidthDp(this)));
+        binding.sliderPanelWidth.addOnChangeListener((s, v, fromUser) -> {
+            if (fromUser) Prefs.setPanelWidthDp(this, v);
+        });
+
+        binding.sliderPanelHeight.setValueFrom(Math.round(Prefs.MIN_PANEL_HEIGHT_PCT * 100f));
+        binding.sliderPanelHeight.setValueTo(Math.round(Prefs.MAX_PANEL_HEIGHT_PCT * 100f));
+        binding.sliderPanelHeight.setStepSize(1f);
+        binding.sliderPanelHeight.setValue(Math.round(Prefs.getPanelHeightPct(this) * 100f));
+        binding.sliderPanelHeight.addOnChangeListener((s, v, fromUser) -> {
+            if (fromUser) Prefs.setPanelHeightPct(this, v / 100f);
+        });
+    }
+
     private void setupSliders() {
         binding.sliderSize.setValueFrom(Prefs.MIN_SIZE_DP);
         binding.sliderSize.setValueTo(Prefs.MAX_SIZE_DP);
@@ -277,6 +326,7 @@ public class MainActivity extends AppCompatActivity {
         refreshColorButtons();
         refreshMenuColorButtons();
         refreshBallColor();
+        refreshEdgeButtons();
         // 保险：已启用但服务没在跑（被杀/重装/开机漏启）时，打开应用即复活悬浮球
         if (Prefs.isEnabled(this) && !FloatBallService.isRunning()
                 && Settings.canDrawOverlays(this)) {

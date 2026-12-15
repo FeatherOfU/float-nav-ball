@@ -219,6 +219,60 @@ public final class Prefs {
         }
     }
 
+    // ---- 边缘行为 ----
+    public static final String KEY_LEFT_EDGE_BEHAVIOR = "left_edge_behavior";
+    public static final String KEY_RIGHT_EDGE_BEHAVIOR = "right_edge_behavior";
+
+    public static final int EDGE_HALF_HIDE = 0;  // 半隐藏（原行为）
+    public static final int EDGE_RECALL = 1;     // 直接隐藏到召回点
+
+    public static int getLeftEdgeBehavior(Context ctx) {
+        return clampInt(get(ctx).getInt(KEY_LEFT_EDGE_BEHAVIOR, EDGE_HALF_HIDE), 0, 1);
+    }
+
+    public static void setLeftEdgeBehavior(Context ctx, int behavior) {
+        get(ctx).edit().putInt(KEY_LEFT_EDGE_BEHAVIOR, clampInt(behavior, 0, 1)).apply();
+    }
+
+    public static int getRightEdgeBehavior(Context ctx) {
+        return clampInt(get(ctx).getInt(KEY_RIGHT_EDGE_BEHAVIOR, EDGE_HALF_HIDE), 0, 1);
+    }
+
+    public static void setRightEdgeBehavior(Context ctx, int behavior) {
+        get(ctx).edit().putInt(KEY_RIGHT_EDGE_BEHAVIOR, clampInt(behavior, 0, 1)).apply();
+    }
+
+    // ---- 侧面板尺寸 ----
+    public static final String KEY_PANEL_WIDTH_DP = "panel_width_dp";
+    public static final String KEY_PANEL_HEIGHT_PCT = "panel_height_pct";
+
+    public static final float DEFAULT_PANEL_WIDTH_DP = 48f;
+    public static final float MIN_PANEL_WIDTH_DP = 40f;
+    public static final float MAX_PANEL_WIDTH_DP = 80f;
+    public static final float DEFAULT_PANEL_HEIGHT_PCT = 1.0f; // 占可用高度比例，1=满高
+    public static final float MIN_PANEL_HEIGHT_PCT = 0.3f;
+    public static final float MAX_PANEL_HEIGHT_PCT = 1.0f;
+
+    public static float getPanelWidthDp(Context ctx) {
+        return clamp(get(ctx).getFloat(KEY_PANEL_WIDTH_DP, DEFAULT_PANEL_WIDTH_DP),
+                MIN_PANEL_WIDTH_DP, MAX_PANEL_WIDTH_DP);
+    }
+
+    public static void setPanelWidthDp(Context ctx, float dp) {
+        get(ctx).edit().putFloat(KEY_PANEL_WIDTH_DP,
+                clamp(dp, MIN_PANEL_WIDTH_DP, MAX_PANEL_WIDTH_DP)).apply();
+    }
+
+    public static float getPanelHeightPct(Context ctx) {
+        return clamp(get(ctx).getFloat(KEY_PANEL_HEIGHT_PCT, DEFAULT_PANEL_HEIGHT_PCT),
+                MIN_PANEL_HEIGHT_PCT, MAX_PANEL_HEIGHT_PCT);
+    }
+
+    public static void setPanelHeightPct(Context ctx, float pct) {
+        get(ctx).edit().putFloat(KEY_PANEL_HEIGHT_PCT,
+                clamp(pct, MIN_PANEL_HEIGHT_PCT, MAX_PANEL_HEIGHT_PCT)).apply();
+    }
+
     private static int clampInt(int v, int lo, int hi) {
         return Math.max(lo, Math.min(hi, v));
     }
