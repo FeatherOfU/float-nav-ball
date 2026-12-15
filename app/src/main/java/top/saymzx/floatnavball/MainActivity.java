@@ -2,11 +2,16 @@ package top.saymzx.floatnavball;
 
 import android.Manifest;
 import android.content.Intent;
+import android.content.pm.ResolveInfo;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.widget.Toast;
+
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
@@ -34,6 +39,8 @@ public class MainActivity extends AppCompatActivity {
         setupRecallControls();
         setupSwitch();
         setupButtons();
+        setupPanelApps();
+        setupPanelStyle();
         requestNotifPermissionIfNeeded();
     }
 
@@ -67,6 +74,66 @@ public class MainActivity extends AppCompatActivity {
             refreshColorButtons();
         });
         refreshColorButtons();
+    }
+
+    private void setupPanelApps() {
+        binding.btnPanelApps.setOnClickListener(v -> showPanelAppsDialog());
+    }
+
+    private void showPanelAppsDialog() {
+        List<ResolveInfo> apps = FloatBallService.loadLaunchableApps(this);
+        if (apps.isEmpty()) {
+            Toast.makeText(this, R.string.panel_no_apps, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Set<String> chosen = Prefs.getPanelApps(this);
+        String[] labels = new String[apps.size()];
+        boolean[] checks = new boolean[apps.size()];
+        for (int i = 0; i < apps.size(); i++) {
+            labels[i] = apps.get(i).loadLabel(getPackageManager()).toString();
+            checks[i] = chosen.contains(apps.get(i).activityInfo.packageName);
+        }
+        new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle(R.string.panel_apps_title)
+                .setMultiChoiceItems(labels, checks, (d, w, c) -> checks[w] = c)
+                .setPositiveButton(R.string.ok, (d, w) -> {
+                    Set<String> set = new HashSet<>();
+                    for (int i = 0; i < apps.size(); i++) {
+                        if (checks[i]) set.add(apps.get(i).activityInfo.packageName);
+                    }
+                    Prefs.setPanelApps(this, set);
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    private void setupPanelStyle() {
+        binding.sliderPanelAlpha.setValueFrom(Prefs.MIN_PANEL_ALPHA * 100f);
+        binding.sliderPanelAlpha.setValueTo(Prefs.MAX_PANEL_ALPHA * 100f);
+        binding.sliderPanelAlpha.setValue(Prefs.getPanelAlpha(this) * 100f);
+        binding.sliderPanelAlpha.addOnChangeListener((s, v, fromUser) -> {
+            if (fromUser) Prefs.setPanelAlpha(this, v / 100f);
+        });
+        binding.btnPanelColorBlack.setOnClickListener(v -> {
+            Prefs.setPanelColorIndex(this, Prefs.COLOR_BLACK);
+            refreshPanelColorButtons();
+        });
+        binding.btnPanelColorWhite.setOnClickListener(v -> {
+            Prefs.setPanelColorIndex(this, Prefs.COLOR_WHITE);
+            refreshPanelColorButtons();
+        });
+        binding.btnPanelColorGray.setOnClickListener(v -> {
+            Prefs.setPanelColorIndex(this, Prefs.COLOR_GRAY);
+            refreshPanelColorButtons();
+        });
+        refreshPanelColorButtons();
+    }
+
+    private void refreshPanelColorButtons() {
+        int idx = Prefs.getPanelColorIndex(this);
+        binding.btnPanelColorBlack.setAlpha(idx == Prefs.COLOR_BLACK ? 1f : 0.4f);
+        binding.btnPanelColorWhite.setAlpha(idx == Prefs.COLOR_WHITE ? 1f : 0.4f);
+        binding.btnPanelColorGray.setAlpha(idx == Prefs.COLOR_GRAY ? 1f : 0.4f);
     }
 
     private void refreshColorButtons() {

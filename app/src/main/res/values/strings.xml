@@ -8,6 +8,18 @@
     <string name="action_recents">多任务</string>
     <string name="action_notifications">通知栏</string>
     <string name="nav_fail">系统未响应导航动作</string>
+    <string name="action_side_panel">侧面板</string>
+    <string name="panel_card_title">侧面板</string>
+    <string name="btn_panel_apps">配置侧面板应用</string>
+    <string name="panel_apps_title">侧面板应用</string>
+    <string name="panel_no_apps">没有找到可启动的应用</string>
+    <string name="quick_screenshot">截屏</string>
+    <string name="quick_lock">锁屏</string>
+    <string name="quick_power">电源菜单</string>
+    <string name="quick_settings">设置</string>
+    <string name="launch_fail">启动失败</string>
+    <string name="ok">保存</string>
+    <string name="cancel">取消</string>
 
     <!-- 召回点设置 -->
     <string name="recall_title">召回点设置</string>
@@ -47,4 +59,8 @@
     <string name="usage_3">· 拖到屏幕底部松手 → 彻底隐藏，底部出现召回点，点召回点唤回</string>
     <string name="usage_4">· 点按悬浮球 → 展开 返回 / 主页 / 多任务 / 通知栏 菜单</string>
     <string name="usage_5">· 导航动作依赖无障碍服务，请在上方开启</string>
+    <string name="usage_6">· 点按悬浮球 → 侧面板：右缘滑入竖条（快键常驻置顶 + 可滚动应用列）</string>
+    <string name="usage_7">· 长按悬浮球 → 打开本应用主界面</string>
+    <string name="panel_color">侧面板颜色</string>
+    <string name="panel_alpha_label">侧面板透明度</string>
 </resources>

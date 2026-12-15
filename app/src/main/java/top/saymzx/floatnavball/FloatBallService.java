@@ -9,10 +9,12 @@ import android.accessibilityservice.AccessibilityService;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ResolveInfo;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Point;
 import android.graphics.PixelFormat;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
@@ -31,15 +33,22 @@ import android.view.ViewConfiguration;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.core.app.NotificationCompat;
+import androidx.core.content.ContextCompat;
 
 import top.saymzx.floatnavball.view.NavBallView;
 import top.saymzx.floatnavball.view.RecallDotView;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /**
  * 悬浮球前台服务：悬浮球的全部生命周期与交互都集中在这里。
@@ -96,15 +105,10 @@ public class FloatBallService extends Service
     private float startBallX, startBallY;
     private float curBallX, curBallY;
 
-    // 诊断：记录触摸 raw 坐标范围；长按悬浮球弹出坐标信息
-    private final Handler diagHandler = new Handler(Looper.getMainLooper());
-    private final Runnable diagRunnable = this::showDiagOverlay;
-    private float minRawX = Float.MAX_VALUE, maxRawX = -Float.MAX_VALUE;
-    private float minRawY = Float.MAX_VALUE, maxRawY = -Float.MAX_VALUE;
-    private boolean fingerDown = false;
+    // 长按悬浮球：打开应用主界面
+    private final Handler longPressHandler = new Handler(Looper.getMainLooper());
+    private final Runnable longPressRunnable = this::openMainActivity;
     private boolean longPressShown = false;
-    private FrameLayout diagContainer;
-    private TextView diagText;
 
     // 自动回睡：召回/落点在底部附近且 2s 无交互 → 重新隐藏
     private static final long AUTO_HIDE_DELAY_MS = 2000L;
@@ -167,9 +171,10 @@ public class FloatBallService extends Service
             prefs.unregisterOnSharedPreferenceChangeListener(selfListener);
         }
         removeMenu();
+        closeSidePanel(false);
         removeRecall();
         removeBall();
-        closeDiagOverlay();
+        longPressHandler.removeCallbacks(longPressRunnable);
         super.onDestroy();
     }
 
@@ -200,6 +205,8 @@ public class FloatBallService extends Service
         } else if (Prefs.KEY_RECALL_SIZE_DP.equals(key) || Prefs.KEY_RECALL_ALPHA.equals(key)
                 || Prefs.KEY_RECALL_COLOR.equals(key)) {
             if (recallAttached) applyRecallStyle(recallDotView); // 召回点设置实时生效
+        } else if (Prefs.KEY_PANEL_COLOR.equals(key) || Prefs.KEY_PANEL_ALPHA.equals(key)) {
+            applyPanelStyle(); // 侧面板配色 / 透明度实时生效
         }
     }
 
@@ -348,19 +355,17 @@ public class FloatBallService extends Service
         return new View.OnTouchListener() {
             @Override
             public boolean onTouch(View v, MotionEvent event) {
-                updateRawRange(event);
                 switch (event.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
                         dragging = false;
                         longPressShown = false;
-                        fingerDown = true;
                         autoHideHandler.removeCallbacks(autoHideRunnable); // 有交互，取消回睡
                         downRawX = mapTouchX(event.getRawX());
                         downRawY = mapTouchY(event.getRawY());
                         startBallX = curBallX;
                         startBallY = curBallY;
                         v.setPressed(true);
-                        diagHandler.postDelayed(diagRunnable, 700); // 长按 0.7s 弹诊断
+                        longPressHandler.postDelayed(longPressRunnable, 700); // 长按 0.7s 开主界面
                         return true;
 
                     case MotionEvent.ACTION_MOVE: {
@@ -368,7 +373,7 @@ public class FloatBallService extends Service
                         float dy = mapTouchY(event.getRawY()) - downRawY;
                         if (!dragging && (Math.abs(dx) > touchSlop || Math.abs(dy) > touchSlop)) {
                             dragging = true;
-                            diagHandler.removeCallbacks(diagRunnable); // 拖动则取消诊断
+                            longPressHandler.removeCallbacks(longPressRunnable); // 拖动则取消长按
                             if (menuOpen) removeMenu();
                         }
                         if (dragging) {
@@ -386,11 +391,10 @@ public class FloatBallService extends Service
                     }
 
                     case MotionEvent.ACTION_UP:
-                        diagHandler.removeCallbacks(diagRunnable);
-                        fingerDown = false;
+                        longPressHandler.removeCallbacks(longPressRunnable);
                         v.setPressed(false);
                         if (longPressShown) {
-                            // 已弹出诊断，本次不触发点击/拖拽逻辑
+                            // 已打开主界面，本次不触发点击/拖拽逻辑
                         } else if (!dragging) {
                             handleBallTap();
                         } else {
@@ -399,8 +403,7 @@ public class FloatBallService extends Service
                         return true;
 
                     case MotionEvent.ACTION_CANCEL:
-                        diagHandler.removeCallbacks(diagRunnable);
-                        fingerDown = false;
+                        longPressHandler.removeCallbacks(longPressRunnable);
                         v.setPressed(false);
                         return true;
                 }
@@ -409,83 +412,16 @@ public class FloatBallService extends Service
         };
     }
 
-    private void updateRawRange(MotionEvent e) {
-        float x = e.getRawX();
-        float y = e.getRawY();
-        if (x < minRawX) minRawX = x;
-        if (x > maxRawX) maxRawX = x;
-        if (y < minRawY) minRawY = y;
-        if (y > maxRawY) maxRawY = y;
-    }
-
-    /** 长按悬浮球：弹出全屏大面板显示诊断信息（Toast 太小显示不全）。点按任意处关闭。 */
-    private void showDiagOverlay() {
-        if (!fingerDown || dragging) return;
+    /** 长按悬浮球 0.7s：打开应用主界面。 */
+    private void openMainActivity() {
+        if (dragging) return;
         longPressShown = true;
-        String msg = buildDiagMessage();
-
-        if (diagContainer == null) {
-            diagText = new TextView(this);
-            diagText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
-            diagText.setTextColor(0xFFEEEEEE);
-            diagText.setLineSpacing(dp(5), 1.0f);
-            GradientDrawable bg = new GradientDrawable();
-            bg.setColor(0xE6101216);
-            bg.setCornerRadius(dp(16));
-            diagText.setBackground(bg);
-            diagText.setPadding((int) dp(22), (int) dp(18), (int) dp(22), (int) dp(18));
-
-            diagContainer = new FrameLayout(this);
-            diagContainer.setBackgroundColor(0x66000000);
-            diagContainer.setClickable(true);
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
-            diagContainer.addView(diagText, lp);
-            diagContainer.setOnClickListener(v -> closeDiagOverlay());
-
-            WindowManager.LayoutParams p = new WindowManager.LayoutParams(
-                    screenW, screenH, overlayType(),
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-                    PixelFormat.TRANSLUCENT);
-            p.gravity = Gravity.TOP | Gravity.START;
-            p.x = 0;
-            p.y = 0;
-            applyFullDisplay(p);
-            windowManager.addView(diagContainer, p);
+        try {
+            Intent i = new Intent(this, MainActivity.class);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (Throwable ignored) {
         }
-        diagText.setText(msg);
-    }
-
-    private String buildDiagMessage() {
-        int mw = -1, mh = -1;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            android.graphics.Rect b = windowManager.getCurrentWindowMetrics().getBounds();
-            mw = b.width();
-            mh = b.height();
-        }
-        Point rp = new Point();
-        windowManager.getDefaultDisplay().getRealSize(rp);
-        float density = getResources().getDisplayMetrics().density;
-        return String.format(Locale.US,
-                "逻辑用(实际采用) %1$d × %2$d\nRealSize %3$d × %4$d\ndensity %5$.2f\n" +
-                        "校正缩放 X%6$.2f Y%7$.2f\n触摸轴X %8$.0f~%9$.0f\n触摸轴Y %10$.0f~%11$.0f\n" +
-                        "球当前坐标 %12$.0f , %13$.0f\n触摸 rawX %14$.0f ~ %15$.0f\n触摸 rawY %16$.0f ~ %17$.0f\n\n（点按任意处关闭）",
-                screenW, screenH, rp.x, rp.y,
-                density, touchScaleX, touchScaleY,
-                calibXMin, calibXMax, calibYMin, calibYMax,
-                curBallX, curBallY, minRawX, maxRawX, minRawY, maxRawY);
-    }
-
-    private void closeDiagOverlay() {
-        if (diagContainer != null) {
-            try {
-                windowManager.removeViewImmediate(diagContainer);
-            } catch (Exception ignored) {
-            }
-        }
-        diagContainer = null;
-        diagText = null;
     }
 
     private void handleBallTap() {
@@ -689,6 +625,8 @@ public class FloatBallService extends Service
                 AccessibilityService.GLOBAL_ACTION_RECENTS));
         menuPanel.addView(makeMenuItem(R.drawable.ic_shade, getString(R.string.action_notifications),
                 AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS));
+        menuPanel.addView(makeMenuItem(R.drawable.ic_panel, getString(R.string.action_side_panel),
+                this::openSidePanel));
 
         // 预测量以便精确定位
         menuPanel.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
@@ -729,6 +667,10 @@ public class FloatBallService extends Service
     }
 
     private View makeMenuItem(int iconRes, String label, int globalAction) {
+        return makeMenuItem(iconRes, label, () -> performGlobalNav(globalAction));
+    }
+
+    private View makeMenuItem(int iconRes, String label, Runnable onClick) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -759,7 +701,7 @@ public class FloatBallService extends Service
 
         row.setOnClickListener(v -> {
             removeMenu();
-            performGlobalNav(globalAction);
+            onClick.run();
         });
         return row;
     }
@@ -793,6 +735,226 @@ public class FloatBallService extends Service
     }
 
     // ---------------------------------------------------------------- 工具
+
+    // ---------------------------------------------------------------- 侧面板
+
+    private FrameLayout panelContainer;
+    private LinearLayout strip;
+    private GradientDrawable stripBg;
+    private final List<ImageView> quickIconViews = new ArrayList<>();
+    private boolean panelOpen = false;
+
+    private void openSidePanel() {
+        if (panelOpen || !Settings.canDrawOverlays(this)) return;
+        updateScreenSize();
+
+        panelContainer = new FrameLayout(this);
+        panelContainer.setBackgroundColor(Color.TRANSPARENT);
+        panelContainer.setClickable(true);
+        panelContainer.setOnClickListener(v -> closeSidePanel()); // 点空白处收起
+
+        strip = new LinearLayout(this);
+        strip.setOrientation(LinearLayout.VERTICAL);
+        strip.setGravity(Gravity.CENTER_HORIZONTAL);
+        stripBg = new GradientDrawable();
+        stripBg.setCornerRadius(dp(20));
+        strip.setBackground(stripBg);
+        strip.setPadding((int) dp(6), (int) dp(8), (int) dp(6), (int) dp(8));
+
+        // 顶部固定常驻：四个快键
+        if (Build.VERSION.SDK_INT >= 28) {
+            strip.addView(makePanelRow(R.drawable.ic_screenshot,
+                    () -> performGlobalNav(AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT)));
+            strip.addView(makePanelRow(R.drawable.ic_lock,
+                    () -> performGlobalNav(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)));
+        }
+        strip.addView(makePanelRow(R.drawable.ic_power,
+                () -> performGlobalNav(AccessibilityService.GLOBAL_ACTION_POWER_DIALOG)));
+        strip.addView(makePanelRow(R.drawable.ic_settings, this::launchSystemSettings));
+        strip.addView(makePanelDivider());
+
+        // 下方可滚动应用列（滑动只发生在应用区）
+        LinearLayout appCol = new LinearLayout(this);
+        appCol.setOrientation(LinearLayout.VERTICAL);
+        Set<String> chosen = Prefs.getPanelApps(this);
+        for (ResolveInfo ri : loadLaunchableApps(this)) {
+            if (chosen.contains(ri.activityInfo.packageName)) {
+                appCol.addView(makePanelAppRow(ri));
+            }
+        }
+        ScrollView scroll = new ScrollView(this);
+        // 上下留裁切余量，滚动时边缘半行看起来像渐隐区而不是"被切坏"
+        scroll.setPadding(0, (int) dp(2), 0, (int) dp(16));
+        scroll.addView(appCol);
+        LinearLayout.LayoutParams splp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        splp.topMargin = (int) dp(2);
+        strip.addView(scroll, splp);
+        applyPanelStyle();
+
+        // 定位：右缘、y 轴居中（上下等距），顶部间距同时避开状态栏文字带
+        int stripW = (int) dp(48);
+        int sideMargin = (int) dp(76);
+        int stripH = screenH - sideMargin * 2;
+        int topMargin = sideMargin;
+        if (stripH < dp(240)) { // 极矮屏兜底：居中且至少 240dp
+            stripH = (int) dp(240);
+            topMargin = Math.max((int) dp(8), (screenH - stripH) / 2);
+        }
+        FrameLayout.LayoutParams slp = new FrameLayout.LayoutParams(stripW, stripH);
+        slp.gravity = Gravity.TOP | Gravity.START;
+        slp.leftMargin = screenW - stripW - (int) dp(8);
+        slp.topMargin = topMargin;
+        panelContainer.addView(strip, slp);
+
+        WindowManager.LayoutParams pp = new WindowManager.LayoutParams(
+                screenW, screenH, overlayType(),
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                PixelFormat.TRANSLUCENT);
+        pp.gravity = Gravity.TOP | Gravity.START;
+        pp.x = 0;
+        pp.y = 0;
+        applyFullDisplay(pp);
+        windowManager.addView(panelContainer, pp);
+        panelOpen = true;
+
+        // 从右缘滑入
+        strip.setAlpha(0f);
+        strip.setTranslationX(dp(90));
+        strip.animate().alpha(1f).translationX(0f).setDuration(180).start();
+    }
+
+    private void closeSidePanel() {
+        closeSidePanel(true);
+    }
+
+    /** 收起面板；animate=true 时播和唤出对称的滑出+淡出动画再移除窗口。 */
+    private void closeSidePanel(boolean animate) {
+        if (panelContainer == null) return;
+        final FrameLayout container = panelContainer;
+        panelContainer = null;
+        panelOpen = false;
+        LinearLayout s = strip;
+        strip = null;
+        stripBg = null;
+        quickIconViews.clear();
+        if (animate && s != null) {
+            s.animate().alpha(0f).translationX(dp(90)).setDuration(180)
+                    .withEndAction(() -> {
+                        try {
+                            windowManager.removeViewImmediate(container);
+                        } catch (Exception ignored) {
+                        }
+                    }).start();
+        } else {
+            try {
+                windowManager.removeViewImmediate(container);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    /** 侧面板配色 / 透明度实时生效；白底时快键图标反色成深色。 */
+    private void applyPanelStyle() {
+        if (strip == null || stripBg == null) return;
+        int idx = Prefs.getPanelColorIndex(this);
+        int alpha = (int) (Prefs.getPanelAlpha(this) * 255);
+        int rgb = Prefs.panelColorArgb(idx);
+        stripBg.setColor((alpha << 24) | (rgb & 0x00FFFFFF));
+        boolean invertIcons = (idx == Prefs.COLOR_WHITE);
+        for (ImageView iv : quickIconViews) {
+            // 注意：不能用三元 ? null : int —— 会编译成 setColorFilter(int) 并在拆箱 null 时 NPE
+            if (invertIcons) iv.setColorFilter(0xFF202225);
+            else iv.clearColorFilter();
+        }
+    }
+
+    private View makePanelAppRow(ResolveInfo ri) {
+        return makePanelRowBase(
+                ri.loadIcon(getPackageManager()),
+                () -> {
+                    try {
+                        Intent launch = new Intent(Intent.ACTION_MAIN)
+                                .addCategory(Intent.CATEGORY_LAUNCHER);
+                        launch.setClassName(ri.activityInfo.packageName, ri.activityInfo.name);
+                        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(launch);
+                    } catch (Throwable t) {
+                        Toast.makeText(this, R.string.launch_fail, Toast.LENGTH_SHORT).show();
+                    }
+                }, false);
+    }
+
+    private View makePanelRow(int iconRes, Runnable onClick) {
+        return makePanelRowBase(ContextCompat.getDrawable(this, iconRes), onClick, true);
+    }
+
+    /** 极简风：面板行只放图标，不带文字。 */
+    private View makePanelRowBase(Drawable icon, Runnable onClick, boolean tint) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setGravity(Gravity.CENTER);
+        int pad = (int) dp(6);
+        row.setPadding(pad, pad, pad, pad);
+        GradientDrawable itemBg = new GradientDrawable();
+        itemBg.setColor(0x00000000);
+        itemBg.setCornerRadius(dp(12));
+        row.setBackground(new RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x33FFFFFF), itemBg, null));
+
+        ImageView iconView = new ImageView(this);
+        int box = (int) dp(24);
+        iconView.setImageDrawable(icon);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(box, box);
+        row.addView(iconView, ilp);
+        if (tint) quickIconViews.add(iconView); // 快键图标随面板底色反色
+
+        row.setOnClickListener(v -> {
+            closeSidePanel();
+            onClick.run();
+        });
+        return row;
+    }
+
+    private View makePanelDivider() {
+        View v = new View(this);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, (int) dp(1));
+        lp.topMargin = (int) dp(4);
+        lp.bottomMargin = (int) dp(4);
+        v.setLayoutParams(lp);
+        v.setBackgroundColor(0x30FFFFFF);
+        return v;
+    }
+
+    private void launchSystemSettings() {
+        try {
+            Intent i = new Intent(Settings.ACTION_SETTINGS);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (Throwable t) {
+            Toast.makeText(this, R.string.launch_fail, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    /** 可启动应用列表（按包名去重、排除自身、按名称排序）。 */
+    public static List<ResolveInfo> loadLaunchableApps(Context ctx) {
+        Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        List<ResolveInfo> all = ctx.getPackageManager().queryIntentActivities(i, 0);
+        List<ResolveInfo> out = new ArrayList<>();
+        HashSet<String> seen = new HashSet<>();
+        for (ResolveInfo ri : all) {
+            String pkg = ri.activityInfo.packageName;
+            if (pkg == null || pkg.startsWith("top.saymzx.floatnavball")) continue;
+            if (!seen.add(pkg)) continue;
+            out.add(ri);
+        }
+        java.text.Collator coll = java.text.Collator.getInstance();
+        Collections.sort(out, (a, b) -> coll.compare(
+                a.loadLabel(ctx.getPackageManager()).toString(),
+                b.loadLabel(ctx.getPackageManager()).toString()));
+        return out;
+    }
 
     private int overlayType() {
         // 注意：TYPE_SYSTEM_DIALOG(2008/2009) 层级虽高但第三方应用被 permission denied，

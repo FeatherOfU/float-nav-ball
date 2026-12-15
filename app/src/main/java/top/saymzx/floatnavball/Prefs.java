@@ -3,6 +3,10 @@ package top.saymzx.floatnavball;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
+
 /**
  * 悬浮球配置的统一存取（SharedPreferences）。
  * 主界面与悬浮球服务共用同一份默认 SharedPreferences，
@@ -97,6 +101,53 @@ public final class Prefs {
     }
 
     public static int recallColor(int index) {
+        switch (index) {
+            case COLOR_BLACK:
+                return 0xFF202225;
+            case COLOR_WHITE:
+                return 0xFFF2F3F5;
+            default:
+                return 0xFFB0B4BA;
+        }
+    }
+
+    // ---- 侧面板 ----
+    public static final String KEY_PANEL_APPS = "panel_apps";
+
+    public static Set<String> getPanelApps(Context ctx) {
+        return new HashSet<>(get(ctx).getStringSet(KEY_PANEL_APPS, Collections.emptySet()));
+    }
+
+    public static void setPanelApps(Context ctx, Set<String> set) {
+        get(ctx).edit().putStringSet(KEY_PANEL_APPS, set).apply();
+    }
+
+    public static final String KEY_PANEL_COLOR = "panel_color";
+    public static final String KEY_PANEL_ALPHA = "panel_alpha";
+
+    public static final float DEFAULT_PANEL_ALPHA = 0.92f;
+    public static final float MIN_PANEL_ALPHA = 0.30f;
+    public static final float MAX_PANEL_ALPHA = 1.0f;
+
+    public static int getPanelColorIndex(Context ctx) {
+        return clampInt(get(ctx).getInt(KEY_PANEL_COLOR, COLOR_BLACK), 0, 2);
+    }
+
+    public static void setPanelColorIndex(Context ctx, int index) {
+        get(ctx).edit().putInt(KEY_PANEL_COLOR, clampInt(index, 0, 2)).apply();
+    }
+
+    public static float getPanelAlpha(Context ctx) {
+        return clamp(get(ctx).getFloat(KEY_PANEL_ALPHA, DEFAULT_PANEL_ALPHA),
+                MIN_PANEL_ALPHA, MAX_PANEL_ALPHA);
+    }
+
+    public static void setPanelAlpha(Context ctx, float alpha) {
+        get(ctx).edit().putFloat(KEY_PANEL_ALPHA,
+                clamp(alpha, MIN_PANEL_ALPHA, MAX_PANEL_ALPHA)).apply();
+    }
+
+    public static int panelColorArgb(int index) {
         switch (index) {
             case COLOR_BLACK:
                 return 0xFF202225;
