@@ -23,7 +23,7 @@ public final class Prefs {
     public static final String ACTION_PREFS_CHANGED = "top.saymzx.floatnavball.PREFS_CHANGED";
 
     public static final float DEFAULT_SIZE_DP = 48f;
-    public static final float DEFAULT_ALPHA = 0.55f;
+    public static final float DEFAULT_ALPHA = 0.85f;
     public static final float MIN_SIZE_DP = 36f;
     public static final float MAX_SIZE_DP = 90f;
     public static final float MIN_ALPHA = 0.15f;
@@ -64,7 +64,7 @@ public final class Prefs {
     public static final float DEFAULT_RECALL_SIZE_DP = 12f;   // 直径 dp
     public static final float MIN_RECALL_SIZE_DP = 6f;
     public static final float MAX_RECALL_SIZE_DP = 28f;
-    public static final float DEFAULT_RECALL_ALPHA = 0.30f;
+    public static final float DEFAULT_RECALL_ALPHA = 0.90f;
     public static final float MIN_RECALL_ALPHA = 0.10f;
     public static final float MAX_RECALL_ALPHA = 1.0f;
 
@@ -125,12 +125,12 @@ public final class Prefs {
     public static final String KEY_PANEL_COLOR = "panel_color";
     public static final String KEY_PANEL_ALPHA = "panel_alpha";
 
-    public static final float DEFAULT_PANEL_ALPHA = 0.92f;
+    public static final float DEFAULT_PANEL_ALPHA = 0.85f;
     public static final float MIN_PANEL_ALPHA = 0.30f;
     public static final float MAX_PANEL_ALPHA = 1.0f;
 
     public static int getPanelColorIndex(Context ctx) {
-        return clampInt(get(ctx).getInt(KEY_PANEL_COLOR, COLOR_BLACK), 0, 2);
+        return clampInt(get(ctx).getInt(KEY_PANEL_COLOR, COLOR_WHITE), 0, 2);
     }
 
     public static void setPanelColorIndex(Context ctx, int index) {
@@ -162,7 +162,7 @@ public final class Prefs {
     public static final String KEY_MENU_COLOR = "menu_color";
     public static final String KEY_MENU_ALPHA = "menu_alpha";
 
-    public static final float DEFAULT_MENU_ALPHA = 0.96f;
+    public static final float DEFAULT_MENU_ALPHA = 0.85f;
     public static final float MIN_MENU_ALPHA = 0.30f;
     public static final float MAX_MENU_ALPHA = 1.0f;
 
@@ -199,8 +199,8 @@ public final class Prefs {
     public static final String KEY_BALL_COLOR = "ball_color";
 
     public static int getBallColorIndex(Context ctx) {
-        // 默认石墨灰（与原本球体一致）
-        return clampInt(get(ctx).getInt(KEY_BALL_COLOR, COLOR_GRAY), 0, 2);
+        // 默认白色（全新安装的统一视觉）
+        return clampInt(get(ctx).getInt(KEY_BALL_COLOR, COLOR_WHITE), 0, 2);
     }
 
     public static void setBallColorIndex(Context ctx, int index) {
