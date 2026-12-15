@@ -42,6 +42,7 @@ public class MainActivity extends AppCompatActivity {
         setupPanelApps();
         setupPanelStyle();
         setupMenuStyle();
+        setupBallColor();
         requestNotifPermissionIfNeeded();
     }
 
@@ -109,9 +110,10 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void setupPanelStyle() {
-        binding.sliderPanelAlpha.setValueFrom(Prefs.MIN_PANEL_ALPHA * 100f);
-        binding.sliderPanelAlpha.setValueTo(Prefs.MAX_PANEL_ALPHA * 100f);
-        binding.sliderPanelAlpha.setValue(Prefs.getPanelAlpha(this) * 100f);
+        binding.sliderPanelAlpha.setValueFrom(Math.round(Prefs.MIN_PANEL_ALPHA * 100f));
+        binding.sliderPanelAlpha.setValueTo(Math.round(Prefs.MAX_PANEL_ALPHA * 100f));
+        binding.sliderPanelAlpha.setStepSize(1f); // 与其它滑条统一显示刻度点
+        binding.sliderPanelAlpha.setValue(Math.round(Prefs.getPanelAlpha(this) * 100f));
         binding.sliderPanelAlpha.addOnChangeListener((s, v, fromUser) -> {
             if (fromUser) Prefs.setPanelAlpha(this, v / 100f);
         });
@@ -135,6 +137,31 @@ public class MainActivity extends AppCompatActivity {
         binding.btnPanelColorBlack.setAlpha(idx == Prefs.COLOR_BLACK ? 1f : 0.4f);
         binding.btnPanelColorWhite.setAlpha(idx == Prefs.COLOR_WHITE ? 1f : 0.4f);
         binding.btnPanelColorGray.setAlpha(idx == Prefs.COLOR_GRAY ? 1f : 0.4f);
+    }
+
+    private void setupBallColor() {
+        binding.btnBallColorBlack.setOnClickListener(v -> {
+            Prefs.setBallColorIndex(this, Prefs.COLOR_BLACK);
+            refreshBallColor();
+        });
+        binding.btnBallColorWhite.setOnClickListener(v -> {
+            Prefs.setBallColorIndex(this, Prefs.COLOR_WHITE);
+            refreshBallColor();
+        });
+        binding.btnBallColorGray.setOnClickListener(v -> {
+            Prefs.setBallColorIndex(this, Prefs.COLOR_GRAY);
+            refreshBallColor();
+        });
+        refreshBallColor();
+    }
+
+    private void refreshBallColor() {
+        int idx = Prefs.getBallColorIndex(this);
+        binding.btnBallColorBlack.setAlpha(idx == Prefs.COLOR_BLACK ? 1f : 0.4f);
+        binding.btnBallColorWhite.setAlpha(idx == Prefs.COLOR_WHITE ? 1f : 0.4f);
+        binding.btnBallColorGray.setAlpha(idx == Prefs.COLOR_GRAY ? 1f : 0.4f);
+        int[] colors = Prefs.ballColors(idx);
+        binding.ballPreview.setBallColors(colors[0], colors[1]);
     }
 
     private void setupMenuStyle() {
@@ -249,6 +276,7 @@ public class MainActivity extends AppCompatActivity {
         refreshPermissionStatus();
         refreshColorButtons();
         refreshMenuColorButtons();
+        refreshBallColor();
         // 保险：已启用但服务没在跑（被杀/重装/开机漏启）时，打开应用即复活悬浮球
         if (Prefs.isEnabled(this) && !FloatBallService.isRunning()
                 && Settings.canDrawOverlays(this)) {

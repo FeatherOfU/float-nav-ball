@@ -195,6 +195,30 @@ public final class Prefs {
         return index == COLOR_WHITE || index == COLOR_GRAY;
     }
 
+    // ---- 悬浮球本体配色 ----
+    public static final String KEY_BALL_COLOR = "ball_color";
+
+    public static int getBallColorIndex(Context ctx) {
+        // 默认石墨灰（与原本球体一致）
+        return clampInt(get(ctx).getInt(KEY_BALL_COLOR, COLOR_GRAY), 0, 2);
+    }
+
+    public static void setBallColorIndex(Context ctx, int index) {
+        get(ctx).edit().putInt(KEY_BALL_COLOR, clampInt(index, 0, 2)).apply();
+    }
+
+    /** 球体填充色 + 图标色：黑/白/灰三档，图标色与填充色对比反转。 */
+    public static int[] ballColors(int index) {
+        switch (index) {
+            case COLOR_BLACK:
+                return new int[]{0xFF202225, 0xFFF2F3F5};
+            case COLOR_WHITE:
+                return new int[]{0xFFF2F3F5, 0xFF202225};
+            default:
+                return new int[]{0xFF4B4F56, 0xFFE8EAED};
+        }
+    }
+
     private static int clampInt(int v, int lo, int hi) {
         return Math.max(lo, Math.min(hi, v));
     }

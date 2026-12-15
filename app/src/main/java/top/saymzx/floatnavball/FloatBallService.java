@@ -244,6 +244,8 @@ public class FloatBallService extends Service
             applyPanelStyle(); // 侧面板配色 / 透明度实时生效
         } else if (Prefs.KEY_MENU_COLOR.equals(key) || Prefs.KEY_MENU_ALPHA.equals(key)) {
             if (menuOpen) applyMenuStyle(); // 菜单配色 / 透明度实时生效
+        } else if (Prefs.KEY_BALL_COLOR.equals(key)) {
+            applyBallColor(); // 球体配色实时生效
         }
     }
 
@@ -261,7 +263,18 @@ public class FloatBallService extends Service
     private NavBallView createBallView() {
         NavBallView v = new NavBallView(this);
         v.setOnTouchListener(ballTouchAdapter());
+        applyBallColorTo(v);
         return v;
+    }
+
+    /** 球体配色实时生效：按黑白灰设置取填充色 + 图标色。 */
+    private void applyBallColor() {
+        if (ballView != null) applyBallColorTo(ballView);
+    }
+
+    private void applyBallColorTo(NavBallView v) {
+        int[] colors = Prefs.ballColors(Prefs.getBallColorIndex(this));
+        v.setBallColors(colors[0], colors[1]);
     }
 
     private void showBall(boolean animateIn) {
@@ -817,7 +830,6 @@ public class FloatBallService extends Service
         menuPanel.setElevation(dp(6));
         menuLabelViews.clear();
         menuIconViews.clear();
-        applyMenuStyle(); // 应用菜单黑白灰配色 + 透明度 + 前景反转
 
         menuPanel.addView(makeMenuItem(R.drawable.ic_back, getString(R.string.action_back),
                 AccessibilityService.GLOBAL_ACTION_BACK));
@@ -829,6 +841,7 @@ public class FloatBallService extends Service
                 AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS));
         menuPanel.addView(makeMenuItem(R.drawable.ic_panel, getString(R.string.action_side_panel),
                 this::openSidePanel));
+        applyMenuStyle(); // 菜单项加完后再应用配色，图标/文字才能随白/灰底反转
 
         // 预测量以便精确定位
         menuPanel.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
@@ -1036,6 +1049,7 @@ public class FloatBallService extends Service
     private FrameLayout panelContainer;
     private LinearLayout strip;
     private GradientDrawable stripBg;
+    private View panelDivider;
     private int panelPressColor = 0x22FFFFFF;
     private final List<ImageView> quickIconViews = new ArrayList<>();
     private boolean panelOpen = false;
@@ -1133,6 +1147,7 @@ public class FloatBallService extends Service
         LinearLayout s = strip;
         strip = null;
         stripBg = null;
+        panelDivider = null;
         quickIconViews.clear();
         if (animate && s != null) {
             s.animate().alpha(0f).translationX(dp(90)).setDuration(180)
@@ -1160,6 +1175,10 @@ public class FloatBallService extends Service
         boolean invertIcons = (idx == Prefs.COLOR_WHITE);
         // 白/灰底 → 按压底色用深色；黑底 → 用浅色
         panelPressColor = Prefs.isLightPalette(idx) ? 0x22000000 : 0x22FFFFFF;
+        // 分割线同理：浅底用深色线，深底用浅色线
+        if (panelDivider != null) {
+            panelDivider.setBackgroundColor(Prefs.isLightPalette(idx) ? 0x30000000 : 0x30FFFFFF);
+        }
         for (ImageView iv : quickIconViews) {
             // 注意：不能用三元 ? null : int —— 会编译成 setColorFilter(int) 并在拆箱 null 时 NPE
             if (invertIcons) iv.setColorFilter(0xFF202225);
@@ -1221,7 +1240,7 @@ public class FloatBallService extends Service
         lp.topMargin = (int) dp(4);
         lp.bottomMargin = (int) dp(4);
         v.setLayoutParams(lp);
-        v.setBackgroundColor(0x30FFFFFF);
+        panelDivider = v; // 颜色由 applyPanelStyle 按白/灰/黑底反转
         return v;
     }
 
