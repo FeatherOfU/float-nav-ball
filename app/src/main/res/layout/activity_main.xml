@@ -169,6 +169,18 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="14dp"
+                    android:text="@string/menu_alpha_label" />
+
+                <com.google.android.material.slider.Slider
+                    android:id="@+id/sliderMenuAlpha"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content" />
+
+                <TextView
+                    style="@style/BodyText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
                     android:text="@string/menu_color" />
 
                 <LinearLayout
@@ -200,18 +212,6 @@
                         android:layout_weight="1"
                         android:text="@string/color_gray" />
                 </LinearLayout>
-
-                <TextView
-                    style="@style/BodyText"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:text="@string/menu_alpha_label" />
-
-                <com.google.android.material.slider.Slider
-                    android:id="@+id/sliderMenuAlpha"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
@@ -332,6 +332,18 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="14dp"
+                    android:text="@string/panel_alpha_label" />
+
+                <com.google.android.material.slider.Slider
+                    android:id="@+id/sliderPanelAlpha"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content" />
+
+                <TextView
+                    style="@style/BodyText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
                     android:text="@string/panel_color" />
 
                 <LinearLayout
@@ -363,18 +375,6 @@
                         android:layout_weight="1"
                         android:text="@string/color_gray" />
                 </LinearLayout>
-
-                <TextView
-                    style="@style/BodyText"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:text="@string/panel_alpha_label" />
-
-                <com.google.android.material.slider.Slider
-                    android:id="@+id/sliderPanelAlpha"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 

@@ -465,9 +465,11 @@ public class FloatBallService extends Service
                         v.setPressed(false);
                         v.animate().scaleX(1f).scaleY(1f).setDuration(140)
                                 .setInterpolator(new OvershootInterpolator(1.2f)).start();
+                        boolean wasDragging = dragging;
+                        dragging = false; // 手势已结束：先复位，后续吸附/召回里的自动回睡排程才不会被挡
                         if (longPressShown) {
                             // 已打开主界面，本次不触发点击/拖拽逻辑
-                        } else if (!dragging) {
+                        } else if (!wasDragging) {
                             handleBallTap();
                         } else {
                             handleBallDrop();
