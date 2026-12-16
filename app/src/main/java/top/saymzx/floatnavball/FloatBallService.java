@@ -148,7 +148,7 @@ public class FloatBallService extends Service
     private boolean longPressShown = false;
 
     // ---- 手势模式（虚拟摇杆）----
-    private static final long HOLD_MS = 450L;             // 蓄力时长
+    private static final long HOLD_MS = 280L;             // 蓄力时长（未来自定义功能可做成可调）
     private static final float JOYPAD_SCALE = 3.0f;       // 摇杆态窗口放大倍数
     private static final float GESTURE_DEADZONE_DP = 18f; // 判定滑动方向的最小位移
     private final Handler holdHandler = new Handler(Looper.getMainLooper());
@@ -661,11 +661,28 @@ public class FloatBallService extends Service
             windowManager.updateViewLayout(ballView, ballParams);
         } catch (Exception ignored) {
         }
+        // 关键：ACTION_DOWN 的 0.94 缩放动画 pivot 停在旧尺寸中心，窗口变大后
+        // 会把内容推向右下（表现为"摇杆从右下角弹出"）。这里取消动画并把
+        // 缩放/pivot 重置到新视图中心，让摇杆在原地干净出现。
+        if (ballView != null) {
+            ballView.animate().cancel();
+            ballView.setScaleX(1f);
+            ballView.setScaleY(1f);
+            ballView.setPivotX(big / 2f);
+            ballView.setPivotY(big / 2f);
+        }
     }
 
     /** 恢复球窗口到正常大小，位置回到底盘中心。 */
     private void restoreBallWindowFromJoystick() {
-        if (ballView != null) ballView.setGestureState(false, 0f, 0f, 0f);
+        if (ballView != null) {
+            ballView.setGestureState(false, 0f, 0f, 0f);
+            ballView.animate().cancel();
+            ballView.setScaleX(1f);
+            ballView.setScaleY(1f);
+            ballView.setPivotX(ballSizePx / 2f);
+            ballView.setPivotY(ballSizePx / 2f);
+        }
         if (!ballAttached || ballParams == null) return;
         curBallX = gestureBaseX;
         curBallY = gestureBaseY;
