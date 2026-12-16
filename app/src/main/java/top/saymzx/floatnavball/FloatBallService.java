@@ -19,12 +19,14 @@ import android.graphics.PixelFormat;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.hardware.display.DisplayManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.provider.Settings;
 import android.util.TypedValue;
+import android.view.Display;
 import android.view.Gravity;
 import android.view.InputDevice;
 import android.view.MotionEvent;
@@ -207,6 +209,13 @@ public class FloatBallService extends Service
         updateScreenSize();
         createNotificationChannel();
         registerPackageReceiver();
+        try {
+            displayManager = (DisplayManager) getSystemService(DISPLAY_SERVICE);
+            if (displayManager != null) {
+                displayManager.registerDisplayListener(displayListener, new Handler(Looper.getMainLooper()));
+            }
+        } catch (Throwable ignored) {
+        }
     }
 
     private void registerPackageReceiver() {
@@ -270,6 +279,10 @@ public class FloatBallService extends Service
         doubleTapHandler.removeCallbacks(doubleTapTimeout);
         if (holdAnim != null) holdAnim.cancel();
         if (joystickAttached) restoreBallWindowFromJoystick();
+        try {
+            if (displayManager != null) displayManager.unregisterDisplayListener(displayListener);
+        } catch (Throwable ignored) {
+        }
         unregisterPackageReceiver();
         if (prefs != null && selfListener != null) {
             prefs.unregisterOnSharedPreferenceChangeListener(selfListener);
@@ -359,9 +372,9 @@ public class FloatBallService extends Service
         if (ballView == null) ballView = createBallView();
         else ballView.animate().cancel(); // 取消该 View 上所有进行中的属性动画
 
-        // 恢复位置（始终恢复为完全可见的普通态）
+        // 恢复位置（按相对比例 × 当前屏幕尺寸，分辨率变化后位置仍相对一致）
         float[] def = defaultBallPosition();
-        float[] pos = Prefs.getLastPosition(this, def[0], def[1]);
+        float[] pos = Prefs.getLastPosition(this, def[0], def[1], screenW, screenH, ballSizePx);
         curBallX = pos[0];
         curBallY = pos[1];
         ballState = STATE_NORMAL;
@@ -461,6 +474,11 @@ public class FloatBallService extends Service
         removeBallViewOnly();
         ballView = null;
         ballParams = null;
+    }
+
+    /** 按相对比例保存球位置（分辨率变化后可还原）。 */
+    private void saveBallPositionRel() {
+        Prefs.savePosition(this, curBallX, curBallY, screenW, screenH, ballSizePx);
     }
 
     private int[] currentBallPos() {
@@ -962,7 +980,7 @@ public class FloatBallService extends Service
                 animateBallTo(curBallX, targetY, SNAP_DURATION_MS, true);
             } else {
                 updateBallWindow();
-                Prefs.savePosition(this, curBallX, curBallY);
+                saveBallPositionRel();
                 scheduleAutoHideIfNeeded();
             }
         }
@@ -989,7 +1007,7 @@ public class FloatBallService extends Service
                     curBallY = targetY;
                     updateBallWindow();
                     if (save) {
-                        Prefs.savePosition(FloatBallService.this, curBallX, curBallY);
+                        saveBallPositionRel();
                         scheduleAutoHideIfNeeded();
                     }
                 }
@@ -1020,10 +1038,8 @@ public class FloatBallService extends Service
 
     private void hideBallToRecall() {
         ballState = STATE_HIDDEN;
-        // 记住当前位置以便召回
-        Prefs.savePosition(this,
-                Math.max(0, Math.min(curBallX, screenW - ballSizePx)),
-                Math.max(0, Math.min(curBallY, screenH - ballSizePx)));
+        // 记住当前位置以便召回（相对比例）
+        saveBallPositionRel();
         forceRemoveMenu();
 
         // 球淡出后移除。先 cancel 掉 ACTION_UP 遗留的缩放动画——它带着 OvershootInterpolator，
@@ -1698,11 +1714,48 @@ public class FloatBallService extends Service
         return (rawY - touchOffY) * touchScaleY;
     }
 
+    private int lastScreenW = -1, lastScreenH = -1;
+
+    // 监听显示尺寸变化（wm size override 不触发 onConfigurationChanged，但会触发 DisplayListener）
+    private DisplayManager displayManager;
+    private final DisplayManager.DisplayListener displayListener = new DisplayManager.DisplayListener() {
+        @Override
+        public void onDisplayAdded(int displayId) {}
+
+        @Override
+        public void onDisplayRemoved(int displayId) {}
+
+        @Override
+        public void onDisplayChanged(int displayId) {
+            if (displayId != Display.DEFAULT_DISPLAY) return;
+            int prevW = screenW, prevH = screenH;
+            updateScreenSize();
+            if (ballAttached && prevW > 0 && prevH > 0 && (prevW != screenW || prevH != screenH)) {
+                float rx = clamp(curBallX / Math.max(1f, prevW - ballSizePx), 0f, 1f);
+                float ry = clamp(curBallY / Math.max(1f, prevH - ballSizePx), 0f, 1f);
+                curBallX = rx * Math.max(1f, screenW - ballSizePx);
+                curBallY = ry * Math.max(1f, screenH - ballSizePx);
+                saveBallPositionRel();
+                clampPosition();
+                updateBallWindow();
+            }
+        }
+    };
+
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        int prevW = screenW, prevH = screenH;
         updateScreenSize();
         if (ballAttached) {
+            // 分辨率变化：按相对比例把球移到新尺寸的对应位置，避免"球找不到"
+            if (prevW > 0 && prevH > 0 && (prevW != screenW || prevH != screenH)) {
+                float rx = clamp(curBallX / Math.max(1f, prevW - ballSizePx), 0f, 1f);
+                float ry = clamp(curBallY / Math.max(1f, prevH - ballSizePx), 0f, 1f);
+                curBallX = rx * Math.max(1f, screenW - ballSizePx);
+                curBallY = ry * Math.max(1f, screenH - ballSizePx);
+                saveBallPositionRel();
+            }
             clampPosition();
             updateBallWindow();
         }

@@ -295,15 +295,50 @@ public final class Prefs {
         get(ctx).edit().putFloat(KEY_ALPHA, clamp(alpha, MIN_ALPHA, MAX_ALPHA)).apply();
     }
 
-    public static float[] getLastPosition(Context ctx, float defX, float defY) {
-        float x = get(ctx).getFloat(KEY_POS_X, -1f);
-        float y = get(ctx).getFloat(KEY_POS_Y, -1f);
-        if (x < 0 || y < 0) return new float[]{defX, defY};
-        return new float[]{x, y};
+    public static final String KEY_POS_RATIO_X = "ball_pos_rx";
+    public static final String KEY_POS_RATIO_Y = "ball_pos_ry";
+    public static final String KEY_POS_SCREEN_W = "ball_pos_screen_w";
+    public static final String KEY_POS_SCREEN_H = "ball_pos_screen_h";
+
+    /**
+     * 取球位置：优先用相对比例 × 当前屏幕尺寸还原（分辨率变化后位置仍相对一致）。
+     * curW/curH 是当前屏幕尺寸；defX/defY 是默认位置；ballSize 用于边界限制。
+     * 兼容旧版绝对 px 数据：若无比例记录但有旧 px，则按当前屏幕 clamp 后使用一次。
+     */
+    public static float[] getLastPosition(Context ctx, float defX, float defY,
+                                          float curW, float curH, float ballSize) {
+        SharedPreferences sp = get(ctx);
+        float rx = sp.getFloat(KEY_POS_RATIO_X, -1f);
+        float ry = sp.getFloat(KEY_POS_RATIO_Y, -1f);
+        float maxX = Math.max(1f, curW - ballSize);
+        float maxY = Math.max(1f, curH - ballSize);
+        if (rx >= 0f && ry >= 0f) {
+            return new float[]{
+                    clamp(rx * maxX, 0f, maxX),
+                    clamp(ry * maxY, 0f, maxY)
+            };
+        }
+        // 旧数据迁移：读取绝对 px 并 clamp 到当前屏幕
+        float oldX = sp.getFloat(KEY_POS_X, -1f);
+        float oldY = sp.getFloat(KEY_POS_Y, -1f);
+        if (oldX >= 0f && oldY >= 0f) {
+            return new float[]{clamp(oldX, 0f, maxX), clamp(oldY, 0f, maxY)};
+        }
+        return new float[]{defX, defY};
     }
 
-    public static void savePosition(Context ctx, float x, float y) {
-        get(ctx).edit().putFloat(KEY_POS_X, x).putFloat(KEY_POS_Y, y).apply();
+    /** 存球位置：按比例存（相对当前屏幕尺寸），分辨率变化后仍能还原相对位置。 */
+    public static void savePosition(Context ctx, float x, float y, float curW, float curH, float ballSize) {
+        float maxX = Math.max(1f, curW - ballSize);
+        float maxY = Math.max(1f, curH - ballSize);
+        float rx = clamp(x / maxX, 0f, 1f);
+        float ry = clamp(y / maxY, 0f, 1f);
+        get(ctx).edit()
+                .putFloat(KEY_POS_RATIO_X, rx)
+                .putFloat(KEY_POS_RATIO_Y, ry)
+                .putFloat(KEY_POS_SCREEN_W, curW)
+                .putFloat(KEY_POS_SCREEN_H, curH)
+                .apply();
     }
 
     private static float clamp(float v, float lo, float hi) {
