@@ -774,6 +774,18 @@ public class FloatBallService extends Service
     private static final int GESTURE_RIGHT = 3;
     private static final int GESTURE_HOME = 4;
 
+    /** 单次点击的即时轻反馈：缩短、幅度更小的缩放 + 极短震动，保证跟手。 */
+    private void playLightTapFeedback() {
+        if (ballView != null) {
+            ballView.animate().cancel();
+            ballView.animate().scaleX(0.9f).scaleY(0.9f).setDuration(50)
+                    .withEndAction(() -> ballView.animate().scaleX(1f).scaleY(1f)
+                            .setDuration(90).start())
+                    .start();
+        }
+        vibrate(8);
+    }
+
     /** 手势触发的即时确认：球快速缩放脉冲 + 极短震动（不打扰、低存在感）。 */
     private void playTapFeedback() {
         if (ballView != null) {
@@ -818,10 +830,12 @@ public class FloatBallService extends Service
             return;
         }
         if (gestureMode) {
+            // 每一下点击都给即时轻反馈（跟手感），双击成立时再叠加确认反馈 + 返回
+            playLightTapFeedback();
             if (doubleTapPending) {
                 doubleTapHandler.removeCallbacks(doubleTapTimeout);
                 doubleTapPending = false;
-                playTapFeedback(); // 双击确认反馈
+                playTapFeedback(); // 双击成立的确认反馈
                 performGlobalNav(AccessibilityService.GLOBAL_ACTION_BACK);
             } else {
                 doubleTapPending = true;
