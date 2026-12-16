@@ -149,7 +149,6 @@ public class FloatBallService extends Service
 
     // ---- 手势模式（虚拟摇杆）----
     private static final long HOLD_MS = 280L;             // 蓄力时长（未来自定义功能可做成可调）
-    private static final float JOYPAD_SCALE = 3.0f;       // 摇杆态窗口放大倍数
     private static final float GESTURE_DEADZONE_DP = 18f; // 判定滑动方向的最小位移
     private final Handler holdHandler = new Handler(Looper.getMainLooper());
     private final Runnable holdRunnable = this::onHoldReady;
@@ -162,6 +161,11 @@ public class FloatBallService extends Service
     private boolean doubleTapPending = false;              // 双击判定：等待第二击
     private final Handler doubleTapHandler = new Handler(Looper.getMainLooper());
     private final Runnable doubleTapTimeout = () -> doubleTapPending = false;
+
+    // 独立摇杆层：全屏透明窗口，绘制底盘+可偏移小球，避免改动球窗口尺寸导致的偏移
+    private top.saymzx.floatnavball.view.JoystickView joystickView;
+    private WindowManager.LayoutParams joystickParams;
+    private boolean joystickAttached = false;
 
     // 自动回睡：召回/落点在底部附近且 2s 无交互 → 重新隐藏
     private static final long AUTO_HIDE_DELAY_MS = 2000L;
@@ -265,6 +269,7 @@ public class FloatBallService extends Service
         holdHandler.removeCallbacks(holdRunnable);
         doubleTapHandler.removeCallbacks(doubleTapTimeout);
         if (holdAnim != null) holdAnim.cancel();
+        if (joystickAttached) restoreBallWindowFromJoystick();
         unregisterPackageReceiver();
         if (prefs != null && selfListener != null) {
             prefs.unregisterOnSharedPreferenceChangeListener(selfListener);
@@ -506,9 +511,11 @@ public class FloatBallService extends Service
                         velX = 0f;
                         velY = 0f;
                         v.setPressed(true);
-                        v.animate().scaleX(0.94f).scaleY(0.94f).setDuration(80).start();
-
                         gestureMode = Prefs.getNavMode(FloatBallService.this) == Prefs.NAV_MODE_GESTURE;
+                        // 手势模式不跑 0.94 缩放：该动画的 pivot 会在窗口扩大时造成摇杆偏移
+                        if (!gestureMode) {
+                            v.animate().scaleX(0.94f).scaleY(0.94f).setDuration(80).start();
+                        }
                         cancelGesture(); // 清理上一次可能残留的状态
                         if (gestureMode) {
                             // 手势模式：启动蓄力进度弧 + 定时进入摇杆态
@@ -640,66 +647,87 @@ public class FloatBallService extends Service
         gestureBaseX = curBallX;
         gestureBaseY = curBallY;
         if (holdAnim != null) holdAnim.cancel();
+        if (ballView != null) ballView.setHoldProgress(0f);
+        // 球本体隐藏（绘制交给独立摇杆层），窗口尺寸/位置完全不动
         if (ballView != null) {
-            ballView.setHoldProgress(0f);
-            ballView.setGestureState(true, 0f, 0f, dp(RECALL_SIZE_DP)); // 临时，实际在 move 里更新
+            ballView.animate().cancel();
+            ballView.setScaleX(1f);
+            ballView.setScaleY(1f);
+            ballView.setAlpha(0f);
         }
-        expandBallWindowForJoystick();
+        showJoystickLayer();
         vibrate(20);
     }
 
-    /** 扩大球窗口到 JOYPAD_SCALE 倍，保持中心（底盘）在原位。 */
-    private void expandBallWindowForJoystick() {
-        if (!ballAttached || ballParams == null) return;
-        int big = (int) (ballSizePx * JOYPAD_SCALE);
-        ballParams.width = big;
-        ballParams.height = big;
-        // 窗口左上角回退 (big-ballSize)/2，使中心与原球中心重合
-        ballParams.x = (int) (gestureBaseX - (big - ballSizePx) / 2f);
-        ballParams.y = (int) (gestureBaseY - (big - ballSizePx) / 2f);
+    /** 添加全屏摇杆层：底盘画在球中心（屏幕坐标），原地淡入。球窗口不改动。 */
+    private void showJoystickLayer() {
+        if (joystickAttached) return;
+        joystickView = new top.saymzx.floatnavball.view.JoystickView(this);
+        int[] colors = Prefs.ballColors(Prefs.getBallColorIndex(this));
+        joystickView.setColors(colors[0], colors[1]);
+        // 底盘中心 = 球中心（屏幕渲染坐标）
+        float centerX = gestureBaseX + ballSizePx / 2f;
+        float centerY = gestureBaseY + ballSizePx / 2f;
+        float baseR = ballSizePx * 0.75f; // 底盘比球略大
+        joystickView.setBase(centerX, centerY, baseR);
+        joystickView.setAppear(0f);
+
+        joystickParams = new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+                overlayType(),
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT);
+        joystickParams.gravity = Gravity.TOP | Gravity.START;
+        joystickParams.x = 0;
+        joystickParams.y = 0;
+        applyFullDisplay(joystickParams);
         try {
-            windowManager.updateViewLayout(ballView, ballParams);
+            windowManager.addView(joystickView, joystickParams);
+            joystickAttached = true;
         } catch (Exception ignored) {
+            joystickAttached = false;
         }
-        // 关键：ACTION_DOWN 的 0.94 缩放动画 pivot 停在旧尺寸中心，窗口变大后
-        // 会把内容推向右下（表现为"摇杆从右下角弹出"）。这里取消动画并把
-        // 缩放/pivot 重置到新视图中心，让摇杆在原地干净出现。
-        if (ballView != null) {
-            ballView.animate().cancel();
-            ballView.setScaleX(1f);
-            ballView.setScaleY(1f);
-            ballView.setPivotX(big / 2f);
-            ballView.setPivotY(big / 2f);
-        }
+        // 原地淡入 + 底盘放大
+        ValueAnimator appearAnim = ValueAnimator.ofFloat(0f, 1f);
+        appearAnim.setDuration(140);
+        final top.saymzx.floatnavball.view.JoystickView jv = joystickView;
+        appearAnim.addUpdateListener(a -> jv.setAppear((Float) a.getAnimatedValue()));
+        appearAnim.start();
     }
 
-    /** 恢复球窗口到正常大小，位置回到底盘中心。 */
+    /** 移除摇杆层，恢复球本体显示（窗口尺寸/位置从未改变）。 */
     private void restoreBallWindowFromJoystick() {
+        if (joystickAttached && joystickView != null) {
+            try {
+                windowManager.removeViewImmediate(joystickView);
+            } catch (Exception ignored) {
+            }
+        }
+        joystickAttached = false;
+        joystickView = null;
+        joystickParams = null;
         if (ballView != null) {
-            ballView.setGestureState(false, 0f, 0f, 0f);
             ballView.animate().cancel();
             ballView.setScaleX(1f);
             ballView.setScaleY(1f);
-            ballView.setPivotX(ballSizePx / 2f);
-            ballView.setPivotY(ballSizePx / 2f);
-        }
-        if (!ballAttached || ballParams == null) return;
-        curBallX = gestureBaseX;
-        curBallY = gestureBaseY;
-        ballParams.width = (int) ballSizePx;
-        ballParams.height = (int) ballSizePx;
-        ballParams.x = (int) curBallX;
-        ballParams.y = (int) curBallY;
-        try {
-            windowManager.updateViewLayout(ballView, ballParams);
-        } catch (Exception ignored) {
+            ballView.setAlpha(normalAlpha);
         }
     }
 
-    /** 摇杆态：根据手指位移更新摇杆头位置，返回是否超过阈值。 */
+    /** 摇杆态：更新摇杆头偏移（相对球中心），返回是否超过阈值。 */
     private boolean updateJoystick(float dx, float dy) {
-        float maxKnob = ballSizePx * (JOYPAD_SCALE - 1f) / 2f; // 底盘内可偏移半径
-        if (ballView != null) ballView.setGestureState(true, dx, dy, maxKnob);
+        float maxKnob = ballSizePx * 1.25f; // 摇杆头可偏移范围（底盘半径内）
+        if (joystickView != null) {
+            float nx = dx, ny = dy;
+            float len = (float) Math.hypot(nx, ny);
+            if (len > maxKnob && len > 0f) {
+                nx = nx / len * maxKnob;
+                ny = ny / len * maxKnob;
+            }
+            joystickView.setKnob(nx, ny);
+        }
         return Math.max(Math.abs(dx), Math.abs(dy)) >= dp(GESTURE_DEADZONE_DP);
     }
 
@@ -757,10 +785,7 @@ public class FloatBallService extends Service
             holdAnim.cancel();
             holdAnim = null;
         }
-        if (ballView != null) {
-            ballView.setHoldProgress(0f);
-            if (gestureArmed) ballView.setGestureState(false, 0f, 0f, 0f);
-        }
+        if (ballView != null) ballView.setHoldProgress(0f);
         holdInProgress = false;
         if (gestureArmed) {
             gestureArmed = false;
