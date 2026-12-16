@@ -630,7 +630,10 @@ public class FloatBallService extends Service
         longPressShown = true;
         try {
             Intent i = new Intent(this, MainActivity.class);
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            // SINGLE_TOP + CLEAR_TOP：主页已在栈中就复用并清掉其上页面，避免反复右滑堆叠多个主页
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                    | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    | Intent.FLAG_ACTIVITY_CLEAR_TOP);
             startActivity(i);
         } catch (Throwable ignored) {
         }
@@ -735,6 +738,7 @@ public class FloatBallService extends Service
     private void fireGesture(float dx, float dy) {
         if (gestureFired) return;
         gestureFired = true;
+        vibrate(12); // 松手触发的即时确认（此时球隐藏，用震动反馈）
         float dead = dp(GESTURE_DEADZONE_DP);
         int action = -1;
         if (Math.abs(dx) >= dead && Math.abs(dx) > Math.abs(dy)) {
@@ -770,6 +774,19 @@ public class FloatBallService extends Service
     private static final int GESTURE_RIGHT = 3;
     private static final int GESTURE_HOME = 4;
 
+    /** 手势触发的即时确认：球快速缩放脉冲 + 极短震动（不打扰、低存在感）。 */
+    private void playTapFeedback() {
+        if (ballView != null) {
+            ballView.animate().cancel();
+            ballView.animate().scaleX(0.84f).scaleY(0.84f).setDuration(70)
+                    .withEndAction(() -> ballView.animate().scaleX(1f).scaleY(1f)
+                            .setDuration(130)
+                            .setInterpolator(new OvershootInterpolator(1.4f)).start())
+                    .start();
+        }
+        vibrate(12);
+    }
+
     private void vibrate(long ms) {
         try {
             android.os.Vibrator v = (android.os.Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
@@ -804,6 +821,7 @@ public class FloatBallService extends Service
             if (doubleTapPending) {
                 doubleTapHandler.removeCallbacks(doubleTapTimeout);
                 doubleTapPending = false;
+                playTapFeedback(); // 双击确认反馈
                 performGlobalNav(AccessibilityService.GLOBAL_ACTION_BACK);
             } else {
                 doubleTapPending = true;
