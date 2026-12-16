@@ -1036,9 +1036,11 @@ public class FloatBallService extends Service
         }
         // 顶部守卫也要覆盖到角落：左右边缘吸附时若 y 在顶部带区（状态栏触摸热区），
         // 球会被状态栏盖住而无法拖动。把 y 下限抬到 topGuard，左右上角同样适用。
-        curBallY = Math.max(topGuardPx(), Math.min(curBallY, screenH - ballSizePx));
+        // 注意：修正值作为动画的目标传入，不要提前写进 curBallY——否则 animateBallTo
+        // 的 fromY 已是修正值，y 方向没有位移可插值，两个上角会表现为瞬移而非平滑回弹。
+        float targetY = Math.max(topGuardPx(), Math.min(curBallY, screenH - ballSizePx));
         applyBallAlpha();
-        animateBallTo(targetX, curBallY, SNAP_DURATION_MS, false);
+        animateBallTo(targetX, targetY, SNAP_DURATION_MS, false);
     }
 
     // ---------------------------------------------------------------- 隐藏 + 召回点
