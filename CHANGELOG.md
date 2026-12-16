@@ -2,11 +2,15 @@
 
 悬浮导航球 FloatNavBall 的全部版本变更。格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循语义化版本。
 
+## [1.5.2] — 2026-12-16
+
+### 修复
+- 侧面板打开卡顿（手机 1~2 秒、盒子不卡）：根因是每次打开都在主线程全量扫描应用列表，且进程被 ROM 回收后纯内存缓存丢失。修复：应用列表改为**内存 + SharedPreferences 磁盘两级缓存**，进程重建后从磁盘秒读；收紧缓存失效条件（只在真正安装/卸载时失效，过滤 App 更新与过于敏感的 PACKAGE_CHANGED）。真机验证：首次冷启动扫描一次，之后每次打开均丝滑。
+
 ## [1.5.1] — 2026-12-15
 
 ### 修复
 - 球偶发"点着点着自己消失、且底部上滑唤不回"：根因是隐藏淡出动画的 `withEndAction` 与召回操作竞态，回调把刚召回的球再次移除，导致窗口与内部状态不一致。修复：加显示代次令牌使旧动画回调失效、`showBall` 取消残留动画并按实际附加状态幂等重建窗口；召回带改为点按即召回（原先要求上滑 24dp，窄带内难以完成）。
-- 侧面板打开卡顿（手机 1~2 秒、盒子不卡）：根因是每次打开都在主线程全量扫描应用列表，且进程被 ROM 回收后纯内存缓存丢失。修复：应用列表改为**内存 + SharedPreferences 磁盘两级缓存**，进程重建后从磁盘秒读；收紧缓存失效条件（只在真正安装/卸载时失效，过滤 App 更新与过于敏感的 PACKAGE_CHANGED）。
 
 ## [1.5.0] — 2026-12-15
 
@@ -70,6 +74,7 @@
 - 触摸坐标校准：自动应对外接触摸屏 / 分辨率 override 造成的坐标空间错位。
 - 顶部守卫：球避开状态栏 / 通知栏触摸带区（系统窗口层级高于悬浮窗）。
 
+[1.5.2]: https://github.com/FeatherOfU/float-nav-ball/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/FeatherOfU/float-nav-ball/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/FeatherOfU/float-nav-ball/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/FeatherOfU/float-nav-ball/compare/v1.3.2...v1.4.0
