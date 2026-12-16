@@ -1100,6 +1100,8 @@ public class FloatBallService extends Service
             recallDotView.animate().alpha(1f).setDuration(300).start();
         }
         applyRecallStyle(recallDotView);
+        recallParams.width = (int) recallSize;
+        recallParams.height = (int) recallSize;
         recallParams.x = (int) rx;
         recallParams.y = (int) ry;
         if (recallAttached) {
@@ -1132,7 +1134,20 @@ public class FloatBallService extends Service
 
     /** #8 全宽隐形触摸带：仅拦截底部一条窄带，点按或明显上滑即召回球。 */
     private void showRecallStrip() {
-        if (recallStripAttached) return;
+        if (recallStripAttached) {
+            // 已附加：屏幕尺寸/密度变化后重定位（旋转时 y 需按新屏高重算）
+            if (recallStripParams != null) {
+                int stripH = (int) dp(RECALL_STRIP_H_DP);
+                recallStripParams.height = stripH;
+                recallStripParams.width = WindowManager.LayoutParams.MATCH_PARENT;
+                recallStripParams.y = screenH - stripH;
+                try {
+                    windowManager.updateViewLayout(recallStrip, recallStripParams);
+                } catch (Exception ignored) {
+                }
+            }
+            return;
+        }
         recallStrip = new View(this);
         // 完全透明、不绘制任何东西；只作为触摸热区
         recallStrip.setBackgroundColor(Color.TRANSPARENT);
@@ -1758,6 +1773,8 @@ public class FloatBallService extends Service
             curBallY = clamp(ratio[1] * maxY, 0f, maxY);
             updateBallWindow();
         }
+        // 召回点状态：按新屏幕尺寸重新定位（否则旋转/改分辨率后旧 y 超出新屏，召回点消失）
+        if (recallAttached) showRecallDot();
     }
 
     // 监听显示尺寸变化（wm size override 不触发 onConfigurationChanged，但会触发 DisplayListener）
@@ -1803,6 +1820,10 @@ public class FloatBallService extends Service
             clampPosition();
             updateBallWindow();
         }
+        // 旋转/配置变化后召回点也要按新屏幕重定位（否则旧 y 超出新屏高会"消失"）
+        if (recallAttached) showRecallDot();
+        // 摇杆/菜单打开时旋转，收起它们避免位置错乱
+        if (gestureArmed) cancelGesture();
     }
 
     private float dp(float v) {

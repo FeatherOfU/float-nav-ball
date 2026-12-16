@@ -54,13 +54,15 @@
     <string name="btn_authorize">去授权</string>
     <string name="btn_enable">去开启</string>
     <string name="usage_title">使用说明</string>
-    <string name="usage_1">· 按住悬浮球可拖动到任意位置</string>
-    <string name="usage_2">· 拖到左 / 右边缘松手 → 半隐藏且更透明，点一下弹出</string>
-    <string name="usage_3">· 拖到屏幕底部松手 → 彻底隐藏，底部出现召回点，点召回点唤回</string>
-    <string name="usage_4">· 点按悬浮球 → 展开 返回 / 主页 / 多任务 / 通知栏 菜单</string>
-    <string name="usage_5">· 导航动作依赖无障碍服务，请在上方开启</string>
-    <string name="usage_6">· 点按悬浮球 → 侧面板：右缘滑入竖条（快键常驻置顶 + 可滚动应用列）</string>
-    <string name="usage_7">· 长按悬浮球 → 打开本应用主界面</string>
+    <string name="usage_1">【基本操作】按住悬浮球可拖到任意位置；左右边缘松手半隐藏（点一下弹出）；底部松手彻底隐藏（点底部任意处或召回点唤回）</string>
+    <string name="usage_2">【导航模式】设置中可切换「单点菜单」与「手势模式」两种交互方式</string>
+    <string name="usage_3">【单点菜单模式】点按悬浮球展开菜单：返回 / 主页 / 多任务 / 通知栏 / 侧面板；长按 0.7 秒打开本应用设置</string>
+    <string name="usage_4">【手势模式 · 轻操作】双击 = 返回（每一下点击都有即时反馈）；单击暂不绑定</string>
+    <string name="usage_5">【手势模式 · 摇杆】长按球约 0.3 秒，出现进度弧后震动并进入摇杆态：底盘固定、小球跟随手指</string>
+    <string name="usage_6">【手势模式 · 滑动】摇杆态松手按方向触发：上=多任务、下=通知栏、左=侧面板、右=打开设置；不滑动直接松开=回主页</string>
+    <string name="usage_7">【侧面板】右缘滑入竖条：截屏 / 锁屏 / 电源 / 设置快键常驻置顶，下方是可滚动应用列；宽度、长度、配色可调</string>
+    <string name="usage_8">【自适应】球位置按比例保存，切换分辨率 / 密度（如远程控制）后会自动回到对应位置</string>
+    <string name="usage_9">【权限】导航动作依赖无障碍服务，请在上方开启；部分ROM需允许自启动，否则重启后球不出现</string>
     <string name="panel_color">侧面板颜色</string>
     <string name="panel_alpha_label">侧面板透明度</string>
     <string name="nav_mode_label">导航模式</string>
