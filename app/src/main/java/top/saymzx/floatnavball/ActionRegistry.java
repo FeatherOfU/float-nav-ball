@@ -1,0 +1,296 @@
+package top.saymzx.floatnavball;
+
+import android.accessibilityservice.AccessibilityService;
+import android.annotation.SuppressLint;
+import android.content.Context;
+import android.content.Intent;
+import android.hardware.camera2.CameraAccessException;
+import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CameraManager;
+import android.media.AudioManager;
+import android.os.Build;
+import android.provider.Settings;
+import android.widget.Toast;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+/**
+ * 动作库：把导航动作抽象成稳定 ID，供菜单项与手势自由绑定。
+ * 执行统一走 run(ctx, id)：系统动作 -> 无障碍全局动作；应用内动作 -> 对应实现。
+ */
+public final class ActionRegistry {
+
+    // ---- 稳定 ID ----
+    public static final String A_BACK = "back";
+    public static final String A_HOME = "home";
+    public static final String A_RECENTS = "recents";
+    public static final String A_NOTIFICATIONS = "notifications";
+    public static final String A_QUICK_SETTINGS = "quick_settings";
+    public static final String A_LOCK_SCREEN = "lock_screen";
+    public static final String A_POWER_DIALOG = "power_dialog";
+    public static final String A_SCREENSHOT = "screenshot";
+    public static final String A_SPLIT_SCREEN = "split_screen";
+    public static final String A_A11Y_SETTINGS = "a11y_settings";
+    public static final String A_A11Y_BUTTON_SETTINGS = "a11y_button_settings";
+    public static final String A_SIDE_PANEL = "side_panel";
+    public static final String A_OPEN_MENU = "open_menu";
+    public static final String A_APP_SETTINGS = "app_settings";
+    public static final String A_LAUNCH_APP = "launch_app";
+    public static final String A_TORCH = "torch";
+    public static final String A_VOLUME = "volume";
+    public static final String A_NONE = ""; // 不绑定
+
+    public static final class Action {
+        public final String id;
+        public final int nameRes;
+        public final int iconRes;
+        public final int minApi;      // 0 = 无门槛
+        public final boolean system;  // true=系统全局动作, false=应用内动作
+
+        Action(String id, int nameRes, int iconRes, int minApi, boolean system) {
+            this.id = id;
+            this.nameRes = nameRes;
+            this.iconRes = iconRes;
+            this.minApi = minApi;
+            this.system = system;
+        }
+
+        public boolean available() {
+            return Build.VERSION.SDK_INT >= minApi;
+        }
+    }
+
+    private static final List<Action> ALL = Arrays.asList(
+            new Action(A_BACK, R.string.action_back, R.drawable.ic_back, 18, true),
+            new Action(A_HOME, R.string.action_home, R.drawable.ic_home, 18, true),
+            new Action(A_RECENTS, R.string.action_recents, R.drawable.ic_recents, 18, true),
+            new Action(A_NOTIFICATIONS, R.string.action_notifications, R.drawable.ic_shade, 18, true),
+            new Action(A_QUICK_SETTINGS, R.string.act_quick_settings, R.drawable.ic_shade, 18, true),
+            new Action(A_LOCK_SCREEN, R.string.act_lock_screen, R.drawable.ic_lock, 28, true),
+            new Action(A_POWER_DIALOG, R.string.act_power_dialog, R.drawable.ic_power, 28, true),
+            new Action(A_SCREENSHOT, R.string.act_screenshot, R.drawable.ic_screenshot, 34, true),
+            new Action(A_SPLIT_SCREEN, R.string.act_split_screen, R.drawable.ic_split, 24, true),
+            new Action(A_A11Y_SETTINGS, R.string.act_a11y_settings, R.drawable.ic_settings, 0, false),
+            new Action(A_A11Y_BUTTON_SETTINGS, R.string.act_a11y_button_settings, R.drawable.ic_settings, 0, false),
+            new Action(A_SIDE_PANEL, R.string.action_side_panel, R.drawable.ic_panel, 0, false),
+            new Action(A_OPEN_MENU, R.string.act_open_menu, R.drawable.ic_menu_lines, 0, false),
+            new Action(A_APP_SETTINGS, R.string.act_app_settings, R.drawable.ic_settings, 0, false),
+            new Action(A_LAUNCH_APP, R.string.act_launch_app, R.drawable.ic_home, 0, false),
+            new Action(A_TORCH, R.string.act_torch, R.drawable.ic_torch, 0, false),
+            new Action(A_VOLUME, R.string.act_volume, R.drawable.ic_volume, 0, false)
+    );
+
+    private ActionRegistry() {}
+
+    public static List<Action> all() {
+        return ALL;
+    }
+
+    public static Action find(String id) {
+        if (id == null) return null;
+        for (Action a : ALL) if (a.id.equals(id)) return a;
+        return null;
+    }
+
+    /** 绑定串格式：动作ID 或 动作ID|参数。参数随绑定走，多个手势可绑不同应用/音量流。 */
+    public static String actionIdOf(String binding) {
+        if (binding == null) return A_NONE;
+        int p = binding.indexOf('|');
+        return p < 0 ? binding : binding.substring(0, p);
+    }
+
+    public static String paramOf(String binding) {
+        if (binding == null) return "";
+        int p = binding.indexOf('|');
+        return p < 0 ? "" : binding.substring(p + 1);
+    }
+
+    public static String makeBinding(String actionId, String param) {
+        if (param == null || param.isEmpty()) return actionId;
+        return actionId + "|" + param;
+    }
+
+    /** 显示名：带参数时附上应用名 / 音量流名。 */
+    public static String name(Context ctx, String binding) {
+        String id = actionIdOf(binding);
+        Action a = find(id);
+        if (a == null) return ctx.getString(R.string.act_none);
+        String base = ctx.getString(a.nameRes);
+        String param = paramOf(binding);
+        if (A_LAUNCH_APP.equals(id) && !param.isEmpty()) {
+            String label = appLabel(ctx, param);
+            return base + (label.isEmpty() ? "" : "：" + label);
+        }
+        if (A_VOLUME.equals(id) && !param.isEmpty()) {
+            return base + "：" + volumeStreamName(ctx, param);
+        }
+        return base;
+    }
+
+    private static String appLabel(Context ctx, String pkg) {
+        try {
+            android.content.pm.ApplicationInfo ai = ctx.getPackageManager()
+                    .getApplicationInfo(pkg, 0);
+            return String.valueOf(ctx.getPackageManager().getApplicationLabel(ai));
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    private static String volumeStreamName(Context ctx, String param) {
+        try {
+            int s = Integer.parseInt(param);
+            switch (s) {
+                case android.media.AudioManager.STREAM_MUSIC: return ctx.getString(R.string.vol_music);
+                case android.media.AudioManager.STREAM_RING: return ctx.getString(R.string.vol_ring);
+                case android.media.AudioManager.STREAM_ALARM: return ctx.getString(R.string.vol_alarm);
+                case android.media.AudioManager.STREAM_NOTIFICATION: return ctx.getString(R.string.vol_notification);
+                default: return ctx.getString(R.string.vol_music);
+            }
+        } catch (Throwable t) {
+            return ctx.getString(R.string.vol_music);
+        }
+    }
+
+    /** 执行一个动作。systemAction 回调用于把 int 交给无障碍服务。 */
+    public static void run(Context ctx, String binding, SystemActionRunner runner) {
+        String id = actionIdOf(binding);
+        String param = paramOf(binding);
+        if (id == null || id.isEmpty()) return;
+        try {
+            switch (id) {
+                case A_BACK:       runner.run(AccessibilityService.GLOBAL_ACTION_BACK); break;
+                case A_HOME:       runner.run(AccessibilityService.GLOBAL_ACTION_HOME); break;
+                case A_RECENTS:    runner.run(AccessibilityService.GLOBAL_ACTION_RECENTS); break;
+                case A_NOTIFICATIONS: runner.run(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS); break;
+                case A_QUICK_SETTINGS: runner.run(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS); break;
+                case A_LOCK_SCREEN:
+                    if (Build.VERSION.SDK_INT >= 28) runner.run(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN);
+                    break;
+                case A_POWER_DIALOG:
+                    if (Build.VERSION.SDK_INT >= 28) runner.run(AccessibilityService.GLOBAL_ACTION_POWER_DIALOG);
+                    break;
+                case A_SCREENSHOT:
+                    if (Build.VERSION.SDK_INT >= 34) runner.run(AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT);
+                    break;
+                case A_SPLIT_SCREEN:
+                    if (Build.VERSION.SDK_INT >= 24) runner.run(AccessibilityService.GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN);
+                    break;
+                case A_A11Y_SETTINGS:
+                    ctx.startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    break;
+                case A_A11Y_BUTTON_SETTINGS:
+                    // 无障碍按钮设置无标准公开 Intent，退化为打开无障碍设置页
+                    ctx.startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    break;
+                case A_SIDE_PANEL:
+                    if (ctx instanceof SidePanelHost) ((SidePanelHost) ctx).openSidePanel();
+                    break;
+                case A_OPEN_MENU:
+                    if (ctx instanceof OpenMenuHost) ((OpenMenuHost) ctx).openBallMenu();
+                    break;
+                case A_APP_SETTINGS:
+                    if (ctx instanceof AppSettingsHost) ((AppSettingsHost) ctx).openAppSettings();
+                    break;
+                case A_LAUNCH_APP:
+                    launchApp(ctx, param);
+                    break;
+                case A_TORCH:
+                    toggleTorch(ctx);
+                    break;
+                case A_VOLUME:
+                    adjustVolume(ctx, param);
+                    break;
+                default: break;
+            }
+        } catch (Throwable t) {
+            Toast.makeText(ctx, R.string.nav_fail, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    /** 系统全局动作的执行通道，由 FloatBallService 实现。 */
+    public interface SystemActionRunner {
+        void run(int globalAction);
+    }
+
+    /** 应用内动作的宿主接口，避免 ActionRegistry 直接依赖 Service 的私有方法。 */
+    public interface SidePanelHost { void openSidePanel(); }
+    public interface AppSettingsHost { void openAppSettings(); }
+    public interface OpenMenuHost { void openBallMenu(); }
+
+    private static void launchApp(Context ctx, String pkg) {
+        if (pkg == null || pkg.isEmpty()) {
+            Toast.makeText(ctx, R.string.launch_fail, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            Intent i = ctx.getPackageManager().getLaunchIntentForPackage(pkg);
+            if (i != null) {
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(i);
+            } else {
+                Toast.makeText(ctx, R.string.launch_fail, Toast.LENGTH_SHORT).show();
+            }
+        } catch (Throwable t) {
+            Toast.makeText(ctx, R.string.launch_fail, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    // 手电筒：camera2 torch，需 CAMERA 权限（在 manifest 声明）
+    private static String torchCameraId;
+    private static CameraManager torchManager;
+
+    @SuppressLint("MissingPermission")
+    private static void toggleTorch(Context ctx) {
+        try {
+            if (torchManager == null) torchManager = (CameraManager) ctx.getSystemService(Context.CAMERA_SERVICE);
+            if (torchManager == null) return;
+            if (torchCameraId == null) {
+                String[] ids = torchManager.getCameraIdList();
+                for (String id : ids) {
+                    CameraCharacteristics c = torchManager.getCameraCharacteristics(id);
+                    Boolean has = c.get(CameraCharacteristics.FLASH_INFO_AVAILABLE);
+                    if (Boolean.TRUE.equals(has)) {
+                        Integer facing = c.get(CameraCharacteristics.LENS_FACING);
+                        if (facing != null && facing == CameraCharacteristics.LENS_FACING_BACK) {
+                            torchCameraId = id;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (torchCameraId == null) {
+                Toast.makeText(ctx, R.string.torch_unavailable, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            boolean on = !torchOn;
+            torchManager.setTorchMode(torchCameraId, on);
+            torchOn = on;
+        } catch (CameraAccessException | SecurityException e) {
+            Toast.makeText(ctx, R.string.torch_unavailable, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private static boolean torchOn = false;
+
+    public static boolean isTorchOn() { return torchOn; }
+
+    private static void adjustVolume(Context ctx, String param) {
+        try {
+            AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+            if (am == null) return;
+            int stream = android.media.AudioManager.STREAM_MUSIC;
+            try {
+                int p = Integer.parseInt(param);
+                stream = p;
+            } catch (Throwable ignored) {
+            }
+            am.adjustStreamVolume(stream, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI);
+        } catch (Throwable ignored) {
+        }
+    }
+}

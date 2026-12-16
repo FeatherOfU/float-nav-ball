@@ -79,4 +79,52 @@
     <string name="menu_card_title">球菜单设置</string>
     <string name="menu_color">菜单颜色</string>
     <string name="menu_alpha_label">菜单透明度</string>
+
+    <!-- 动作库 -->
+    <string name="act_quick_settings">快速设置</string>
+    <string name="act_lock_screen">锁屏</string>
+    <string name="act_power_dialog">电源菜单</string>
+    <string name="act_screenshot">截屏</string>
+    <string name="act_split_screen">分屏切换</string>
+    <string name="act_a11y_settings">无障碍设置</string>
+    <string name="act_a11y_button_settings">无障碍按钮设置</string>
+    <string name="act_open_menu">打开球菜单</string>
+    <string name="act_app_settings">打开设置页</string>
+    <string name="act_launch_app">启动指定应用</string>
+    <string name="act_torch">手电筒</string>
+    <string name="act_volume">音量调节</string>
+    <string name="act_none">不绑定</string>
+    <string name="act_group_system">系统动作</string>
+    <string name="act_group_app">应用动作</string>
+    <string name="act_requires_api">需 Android %1$d</string>
+
+    <!-- 手势自定义 -->
+    <string name="gesture_card_title">手势设置</string>
+    <string name="gesture_custom_title">自定义手势</string>
+    <string name="gesture_custom_hint">点击任一手势，选择要执行的动作；单击需等 250ms 判定后才触发</string>
+    <string name="gesture_single">单击</string>
+    <string name="gesture_double">双击</string>
+    <string name="gesture_up">上滑</string>
+    <string name="gesture_down">下滑</string>
+    <string name="gesture_left">左滑</string>
+    <string name="gesture_right">右滑</string>
+    <string name="gesture_no_move">长按不滑松手</string>
+    <string name="hold_duration_label">蓄力时长（毫秒）</string>
+    <string name="gesture_reset">恢复默认</string>
+    <string name="gesture_reset_done">已恢复默认手势</string>
+    <string name="menu_custom_title">自定义菜单项</string>
+    <string name="menu_custom_hint">点击菜单项可更换动作，长按拖动排序</string>
+    <string name="menu_custom_soon">菜单自定义将在后续版本开放</string>
+    <string name="menu_add_action">添加动作</string>
+    <string name="menu_remove">移除</string>
+
+    <!-- 音量流 -->
+    <string name="vol_music">媒体</string>
+    <string name="vol_ring">铃音</string>
+    <string name="vol_alarm">闹钟</string>
+    <string name="vol_notification">通知</string>
+
+    <!-- 提示 -->
+    <string name="torch_unavailable">手电筒不可用或未授权相机权限</string>
+    <string name="need_camera_permission">手电筒需要相机权限</string>
 </resources>

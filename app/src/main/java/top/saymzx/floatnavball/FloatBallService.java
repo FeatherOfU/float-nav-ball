@@ -65,7 +65,9 @@ import java.util.Set;
  *  - 实时响应主界面里的大小 / 透明度 / 开关改动
  */
 public class FloatBallService extends Service
-        implements SharedPreferences.OnSharedPreferenceChangeListener {
+        implements SharedPreferences.OnSharedPreferenceChangeListener,
+        ActionRegistry.SidePanelHost, ActionRegistry.AppSettingsHost,
+        ActionRegistry.OpenMenuHost {
 
     private static final String CHANNEL_ID = "float_ball_channel";
     private static final int NOTIF_ID = 1001;
@@ -150,7 +152,7 @@ public class FloatBallService extends Service
     private boolean longPressShown = false;
 
     // ---- 手势模式（虚拟摇杆）----
-    private static final long HOLD_MS = 280L;             // 蓄力时长（未来自定义功能可做成可调）
+    // 蓄力时长改为读取 Prefs.getHoldDurationMs()，支持自定义
     private static final float GESTURE_DEADZONE_DP = 18f; // 判定滑动方向的最小位移
     private final Handler holdHandler = new Handler(Looper.getMainLooper());
     private final Runnable holdRunnable = this::onHoldReady;
@@ -162,7 +164,11 @@ public class FloatBallService extends Service
     private boolean gestureFired = false;                  // 本次手势是否已触发动作
     private boolean doubleTapPending = false;              // 双击判定：等待第二击
     private final Handler doubleTapHandler = new Handler(Looper.getMainLooper());
-    private final Runnable doubleTapTimeout = () -> doubleTapPending = false;
+    private final Runnable doubleTapTimeout = () -> {
+        doubleTapPending = false;
+        // 250ms 内没有第二击 => 判定为单击；若单击绑定了动作则执行
+        runAction(Prefs.getGestureAction(this, Prefs.KEY_GESTURE_SINGLE));
+    };
 
     // 独立摇杆层：全屏透明窗口，绘制底盘+可偏移小球，避免改动球窗口尺寸导致的偏移
     private top.saymzx.floatnavball.view.JoystickView joystickView;
@@ -542,11 +548,12 @@ public class FloatBallService extends Service
                         cancelGesture(); // 清理上一次可能残留的状态
                         if (gestureMode) {
                             // 手势模式：启动蓄力进度弧 + 定时进入摇杆态
+                            long holdMs = Prefs.getHoldDurationMs(FloatBallService.this);
                             holdInProgress = true;
-                            holdHandler.postDelayed(holdRunnable, HOLD_MS);
+                            holdHandler.postDelayed(holdRunnable, holdMs);
                             if (holdAnim != null) holdAnim.cancel();
                             holdAnim = ValueAnimator.ofFloat(0f, 1f);
-                            holdAnim.setDuration(HOLD_MS);
+                            holdAnim.setDuration(holdMs);
                             final NavBallView nbv = (NavBallView) v;
                             holdAnim.addUpdateListener(a -> {
                                 if (holdInProgress) nbv.setHoldProgress((Float) a.getAnimatedValue());
@@ -645,6 +652,22 @@ public class FloatBallService extends Service
                 return false;
             }
         };
+    }
+
+    /** ActionRegistry 应用内动作的宿主实现。 */
+    @Override
+    public void openAppSettings() {
+        openMainActivity();
+    }
+
+    @Override
+    public void openBallMenu() {
+        if (!menuOpen) openMenu();
+    }
+
+    /** 统一动作执行入口：把动作 ID 交给动作库分派。 */
+    private void runAction(String actionId) {
+        ActionRegistry.run(this, actionId, this::performGlobalNav);
     }
 
     /** 长按悬浮球 0.7s：打开应用主界面。 */
@@ -771,24 +794,16 @@ public class FloatBallService extends Service
         } else {
             action = GESTURE_HOME; // 长按不滑，松手 = 回主页
         }
+        String key;
         switch (action) {
-            case GESTURE_UP:
-                performGlobalNav(AccessibilityService.GLOBAL_ACTION_RECENTS);
-                break;
-            case GESTURE_DOWN:
-                performGlobalNav(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS);
-                break;
-            case GESTURE_LEFT:
-                openSidePanel();
-                break;
-            case GESTURE_RIGHT:
-                openMainActivity();
-                break;
+            case GESTURE_UP:    key = Prefs.KEY_GESTURE_UP; break;
+            case GESTURE_DOWN:  key = Prefs.KEY_GESTURE_DOWN; break;
+            case GESTURE_LEFT:  key = Prefs.KEY_GESTURE_LEFT; break;
+            case GESTURE_RIGHT: key = Prefs.KEY_GESTURE_RIGHT; break;
             case GESTURE_HOME:
-            default:
-                performGlobalNav(AccessibilityService.GLOBAL_ACTION_HOME);
-                break;
+            default:            key = Prefs.KEY_GESTURE_NO_MOVE; break;
         }
+        runAction(Prefs.getGestureAction(this, key));
     }
 
     private static final int GESTURE_UP = 0;
@@ -859,7 +874,7 @@ public class FloatBallService extends Service
                 doubleTapHandler.removeCallbacks(doubleTapTimeout);
                 doubleTapPending = false;
                 playTapFeedback(); // 双击成立的确认反馈
-                performGlobalNav(AccessibilityService.GLOBAL_ACTION_BACK);
+                runAction(Prefs.getGestureAction(this, Prefs.KEY_GESTURE_DOUBLE));
             } else {
                 doubleTapPending = true;
                 doubleTapHandler.postDelayed(doubleTapTimeout, 250L);
@@ -1225,19 +1240,39 @@ public class FloatBallService extends Service
         menuLabelViews.clear();
         menuIconViews.clear();
 
-        menuPanel.addView(makeMenuItem(R.drawable.ic_back, getString(R.string.action_back),
-                AccessibilityService.GLOBAL_ACTION_BACK));
-        menuPanel.addView(makeMenuItem(R.drawable.ic_home, getString(R.string.action_home),
-                AccessibilityService.GLOBAL_ACTION_HOME));
-        menuPanel.addView(makeMenuItem(R.drawable.ic_recents, getString(R.string.action_recents),
-                AccessibilityService.GLOBAL_ACTION_RECENTS));
-        menuPanel.addView(makeMenuItem(R.drawable.ic_shade, getString(R.string.action_notifications),
-                AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS));
-        menuPanel.addView(makeMenuItem(R.drawable.ic_panel, getString(R.string.action_side_panel),
-                this::openSidePanel));
+        // 菜单项放进可滚动容器：条目过多时菜单可在屏内滚动，不再顶出屏幕
+        ScrollView menuScroll = new ScrollView(this);
+        menuScroll.setVerticalScrollBarEnabled(false);
+        LinearLayout itemsBox = new LinearLayout(this);
+        itemsBox.setOrientation(LinearLayout.VERTICAL);
+
+        // #13：菜单项从配置读取（顺序即显示顺序），每项含动作ID+可选参数
+        String csv = Prefs.getMenuActions(this);
+        for (String binding : csv.split(",")) {
+            binding = binding.trim();
+            if (binding.isEmpty()) continue;
+            String actionId = ActionRegistry.actionIdOf(binding);
+            ActionRegistry.Action action = ActionRegistry.find(actionId);
+            if (action == null || !action.available()) continue; // 跳过无效/当前系统不支持的动作
+            final String itemBinding = binding;
+            itemsBox.addView(makeMenuItem(action.iconRes,
+                    ActionRegistry.name(this, binding),
+                    () -> runAction(itemBinding)));
+        }
+        menuScroll.addView(itemsBox);
+        menuPanel.addView(menuScroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         applyMenuStyle(); // 菜单项加完后再应用配色，图标/文字才能随白/灰底反转
 
-        // 预测量以便精确定位
+        // 预测量：先测菜单自然高度，超过上限则把滚动容器高度固定到上限后重测
+        int maxMenuH = (int) Math.max(dp(120), screenH * 0.7f);
+        menuScroll.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        if (menuScroll.getMeasuredHeight() > maxMenuH) {
+            ViewGroup.LayoutParams sp = menuScroll.getLayoutParams();
+            sp.height = maxMenuH;
+            menuScroll.setLayoutParams(sp);
+        }
         menuPanel.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
         int mw = menuPanel.getMeasuredWidth();
@@ -1449,7 +1484,8 @@ public class FloatBallService extends Service
     private boolean panelOpen = false;
     private float panelScale = 1f; // 面板宽度相对基准 48dp 的缩放因子，图标/内边距/圆角统一绑定
 
-    private void openSidePanel() {
+    @Override
+    public void openSidePanel() {
         if (panelOpen || !Settings.canDrawOverlays(this)) return;
         updateScreenSize();
 

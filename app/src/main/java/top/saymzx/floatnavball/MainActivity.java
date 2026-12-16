@@ -7,6 +7,8 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.view.View;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import java.util.HashSet;
@@ -46,7 +48,50 @@ public class MainActivity extends AppCompatActivity {
         setupMenuStyle();
         setupBallColor();
         setupEdgeBehavior();
+        setupFolding();
+        setupNavEntries();
         requestNotifPermissionIfNeeded();
+    }
+
+    /** 卡片折叠：点击标题栏展开/收起，默认首卡展开、其余折叠，不记住状态。 */
+    private void setupFolding() {
+        bindFold(binding.headerBall, binding.contentBall, binding.arrowBall, true);
+        bindFold(binding.headerPermissions, binding.contentPermissions, binding.arrowPermissions, false);
+        bindFold(binding.headerNav, binding.contentNav, binding.arrowNav, false);
+        bindFold(binding.headerRecall, binding.contentRecall, binding.arrowRecall, false);
+        bindFold(binding.headerPanel, binding.contentPanel, binding.arrowPanel, false);
+        bindFold(binding.headerUsage, binding.contentUsage, binding.arrowUsage, false);
+    }
+
+    private void bindFold(final View header, final View content, final TextView arrow,
+                          boolean expandedInitially) {
+        setFolded(content, arrow, !expandedInitially);
+        header.setOnClickListener(v -> {
+            boolean willCollapse = content.getVisibility() == View.VISIBLE;
+            setFolded(content, arrow, willCollapse);
+        });
+    }
+
+    private void setFolded(View content, TextView arrow, boolean folded) {
+        content.setVisibility(folded ? View.GONE : View.VISIBLE);
+        arrow.setText(folded ? "▶" : "▼");
+    }
+
+    /** 导航卡随模式变形；编辑手势入口跳二级页面。 */
+    private void setupNavEntries() {
+        binding.btnEditGesture.setOnClickListener(v ->
+                startActivity(new Intent(this, GestureCustomActivity.class)));
+        binding.btnEditMenu.setOnClickListener(v ->
+                startActivity(new Intent(this, MenuCustomActivity.class)));
+        refreshNavCard();
+    }
+
+    private void refreshNavCard() {
+        int mode = Prefs.getNavMode(this);
+        boolean gesture = mode == Prefs.NAV_MODE_GESTURE;
+        binding.navCardTitle.setText(gesture ? R.string.gesture_card_title : R.string.menu_card_title);
+        binding.navMenuGroup.setVisibility(gesture ? View.GONE : View.VISIBLE);
+        binding.navGestureGroup.setVisibility(gesture ? View.VISIBLE : View.GONE);
     }
 
     private void setupNavMode() {
@@ -65,6 +110,7 @@ public class MainActivity extends AppCompatActivity {
         int mode = Prefs.getNavMode(this);
         binding.btnNavMenu.setAlpha(mode == Prefs.NAV_MODE_MENU ? 1f : 0.4f);
         binding.btnNavGesture.setAlpha(mode == Prefs.NAV_MODE_GESTURE ? 1f : 0.4f);
+        refreshNavCard();
     }
 
     private void setupRecallControls() {
@@ -367,6 +413,9 @@ public class MainActivity extends AppCompatActivity {
         binding.a11yStatus.setTextColor(ContextCompat.getColor(this,
                 a11y ? R.color.green_ok : R.color.amber_warn));
         binding.btnA11y.setEnabled(!a11y);
+
+        int granted = (overlay ? 1 : 0) + (a11y ? 1 : 0);
+        binding.permSummary.setText(granted + "/2 " + getString(R.string.status_granted));
     }
 
     private boolean isAccessibilityEnabled() {

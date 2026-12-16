@@ -287,6 +287,77 @@ public final class Prefs {
                 clamp(pct, MIN_PANEL_HEIGHT_PCT, MAX_PANEL_HEIGHT_PCT)).apply();
     }
 
+    // ---- 动作绑定：手势 ----
+    public static final String KEY_GESTURE_SINGLE = "gesture_single";
+    public static final String KEY_GESTURE_DOUBLE = "gesture_double";
+    public static final String KEY_GESTURE_UP = "gesture_up";
+    public static final String KEY_GESTURE_DOWN = "gesture_down";
+    public static final String KEY_GESTURE_LEFT = "gesture_left";
+    public static final String KEY_GESTURE_RIGHT = "gesture_right";
+    public static final String KEY_GESTURE_NO_MOVE = "gesture_no_move";
+
+    // 默认值与现有固定映射一致；单击默认不绑定。
+    public static String getGestureAction(Context ctx, String key) {
+        String def;
+        switch (key) {
+            case KEY_GESTURE_SINGLE:   def = ActionRegistry.A_NONE; break;
+            case KEY_GESTURE_DOUBLE:   def = ActionRegistry.A_BACK; break;
+            case KEY_GESTURE_UP:       def = ActionRegistry.A_RECENTS; break;
+            case KEY_GESTURE_DOWN:     def = ActionRegistry.A_NOTIFICATIONS; break;
+            case KEY_GESTURE_LEFT:     def = ActionRegistry.A_SIDE_PANEL; break;
+            case KEY_GESTURE_RIGHT:    def = ActionRegistry.A_APP_SETTINGS; break;
+            case KEY_GESTURE_NO_MOVE:  def = ActionRegistry.A_HOME; break;
+            default:                   def = ActionRegistry.A_NONE; break;
+        }
+        return get(ctx).getString(key, def);
+    }
+
+    public static void setGestureAction(Context ctx, String key, String actionId) {
+        get(ctx).edit().putString(key, actionId == null ? ActionRegistry.A_NONE : actionId).apply();
+    }
+
+    public static void resetGestureActions(Context ctx) {
+        get(ctx).edit()
+                .remove(KEY_GESTURE_SINGLE).remove(KEY_GESTURE_DOUBLE)
+                .remove(KEY_GESTURE_UP).remove(KEY_GESTURE_DOWN)
+                .remove(KEY_GESTURE_LEFT).remove(KEY_GESTURE_RIGHT)
+                .remove(KEY_GESTURE_NO_MOVE)
+                .apply();
+    }
+
+    // ---- 动作绑定：菜单项（对应 #13）----
+    public static final String KEY_MENU_ACTIONS = "menu_actions";
+    public static final String DEFAULT_MENU_ACTIONS =
+            ActionRegistry.A_BACK + "," + ActionRegistry.A_HOME + ","
+                    + ActionRegistry.A_RECENTS + "," + ActionRegistry.A_NOTIFICATIONS + ","
+                    + ActionRegistry.A_SIDE_PANEL;
+
+    public static String getMenuActions(Context ctx) {
+        return get(ctx).getString(KEY_MENU_ACTIONS, DEFAULT_MENU_ACTIONS);
+    }
+
+    public static void setMenuActions(Context ctx, String csv) {
+        get(ctx).edit().putString(KEY_MENU_ACTIONS, csv).apply();
+    }
+
+    public static void resetMenuActions(Context ctx) {
+        get(ctx).edit().remove(KEY_MENU_ACTIONS).apply();
+    }
+
+    // ---- 蓄力时长 ----
+    public static final String KEY_HOLD_DURATION_MS = "hold_duration_ms";
+    public static final int DEFAULT_HOLD_MS = 280;
+    public static final int MIN_HOLD_MS = 150;
+    public static final int MAX_HOLD_MS = 800;
+
+    public static int getHoldDurationMs(Context ctx) {
+        return clampInt(get(ctx).getInt(KEY_HOLD_DURATION_MS, DEFAULT_HOLD_MS), MIN_HOLD_MS, MAX_HOLD_MS);
+    }
+
+    public static void setHoldDurationMs(Context ctx, int ms) {
+        get(ctx).edit().putInt(KEY_HOLD_DURATION_MS, clampInt(ms, MIN_HOLD_MS, MAX_HOLD_MS)).apply();
+    }
+
     private static int clampInt(int v, int lo, int hi) {
         return Math.max(lo, Math.min(hi, v));
     }
