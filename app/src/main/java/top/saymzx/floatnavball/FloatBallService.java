@@ -1034,7 +1034,9 @@ public class FloatBallService extends Service
         } else {
             targetX = screenW - ballSizePx * EDGE_VISIBLE_FRACTION;
         }
-        curBallY = Math.max(0, Math.min(curBallY, screenH - ballSizePx));
+        // 顶部守卫也要覆盖到角落：左右边缘吸附时若 y 在顶部带区（状态栏触摸热区），
+        // 球会被状态栏盖住而无法拖动。把 y 下限抬到 topGuard，左右上角同样适用。
+        curBallY = Math.max(topGuardPx(), Math.min(curBallY, screenH - ballSizePx));
         applyBallAlpha();
         animateBallTo(targetX, curBallY, SNAP_DURATION_MS, false);
     }
