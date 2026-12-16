@@ -795,6 +795,11 @@ public class FloatBallService extends Service
 
     private void handleBallTap() {
         // 手势模式：单击暂定不绑定，双击=返回（250ms 内第二次点击）
+        // 边缘半隐藏态：无论哪种模式，点击都先弹出为完全可见（手势模式的双击逻辑不能吞掉这个）
+        if (ballState == STATE_EDGE) {
+            popOutFromEdge();
+            return;
+        }
         if (gestureMode) {
             if (doubleTapPending) {
                 doubleTapHandler.removeCallbacks(doubleTapTimeout);
@@ -807,12 +812,8 @@ public class FloatBallService extends Service
             return;
         }
         // 菜单模式：原逻辑
-        if (ballState == STATE_EDGE) {
-            popOutFromEdge();
-        } else {
-            if (menuOpen) removeMenu();
-            else openMenu();
-        }
+        if (menuOpen) removeMenu();
+        else openMenu();
     }
 
     /** 顶部守卫高度：状态栏带区在本机约 188px(≈63dp)，取 70dp 留余量。 */
