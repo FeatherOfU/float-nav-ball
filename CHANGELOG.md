@@ -2,7 +2,7 @@
 
 悬浮导航球 FloatNavBall 的全部版本变更。格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循语义化版本。
 
-## [1.6.1] — 未发布
+## [1.6.1] — 2026-12-16
 
 ### 修复
 - 修复球拖到屏幕左上 / 右上角（顶部状态栏带区）后触摸被状态栏抢走、无法再拖动的问题：左右边缘吸附时的 y 下限同样抬到顶部守卫高度，角落不再漏网。
@@ -92,6 +92,7 @@
 - 触摸坐标校准：自动应对外接触摸屏 / 分辨率 override 造成的坐标空间错位。
 - 顶部守卫：球避开状态栏 / 通知栏触摸带区（系统窗口层级高于悬浮窗）。
 
+[1.6.1]: https://github.com/FeatherOfU/float-nav-ball/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/FeatherOfU/float-nav-ball/compare/v1.5.2...v1.6.0
 [1.5.2]: https://github.com/FeatherOfU/float-nav-ball/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/FeatherOfU/float-nav-ball/compare/v1.5.0...v1.5.1
