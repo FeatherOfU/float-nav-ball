@@ -6,8 +6,10 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.accessibilityservice.AccessibilityService;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.ResolveInfo;
 import android.content.res.Configuration;
@@ -159,6 +161,22 @@ public class FloatBallService extends Service
     private SharedPreferences prefs;
     private SharedPreferences.OnSharedPreferenceChangeListener selfListener;
 
+    // 安装/卸载应用时使应用列表缓存失效
+    private boolean packageReceiverRegistered = false;
+    private final BroadcastReceiver packageReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent == null || intent.getAction() == null) return;
+            String action = intent.getAction();
+            if (Intent.ACTION_PACKAGE_ADDED.equals(action)
+                    || Intent.ACTION_PACKAGE_REMOVED.equals(action)
+                    || Intent.ACTION_PACKAGE_CHANGED.equals(action)) {
+                // 排除本应用自身更新造成的失效无妨；缓存失效后下次打开面板再重扫
+                AppListCache.invalidate();
+            }
+        }
+    };
+
     @Override
     public void onCreate() {
         super.onCreate();
@@ -168,6 +186,31 @@ public class FloatBallService extends Service
         touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
         updateScreenSize();
         createNotificationChannel();
+        registerPackageReceiver();
+    }
+
+    private void registerPackageReceiver() {
+        if (packageReceiverRegistered) return;
+        try {
+            IntentFilter filter = new IntentFilter();
+            filter.addAction(Intent.ACTION_PACKAGE_ADDED);
+            filter.addAction(Intent.ACTION_PACKAGE_REMOVED);
+            filter.addAction(Intent.ACTION_PACKAGE_CHANGED);
+            filter.addDataScheme("package");
+            registerReceiver(packageReceiver, filter);
+            packageReceiverRegistered = true;
+        } catch (Throwable ignored) {
+            packageReceiverRegistered = false;
+        }
+    }
+
+    private void unregisterPackageReceiver() {
+        if (!packageReceiverRegistered) return;
+        try {
+            unregisterReceiver(packageReceiver);
+        } catch (Throwable ignored) {
+        }
+        packageReceiverRegistered = false;
     }
 
     @Override
@@ -204,6 +247,7 @@ public class FloatBallService extends Service
         autoHideHandler.removeCallbacks(autoHideRunnable);
         flingHandler.removeCallbacksAndMessages(null);
         flinging = false;
+        unregisterPackageReceiver();
         if (prefs != null && selfListener != null) {
             prefs.unregisterOnSharedPreferenceChangeListener(selfListener);
         }
@@ -1131,9 +1175,11 @@ public class FloatBallService extends Service
         LinearLayout appCol = new LinearLayout(this);
         appCol.setOrientation(LinearLayout.VERTICAL);
         Set<String> chosen = Prefs.getPanelApps(this);
-        for (ResolveInfo ri : loadLaunchableApps(this)) {
-            if (chosen.contains(ri.activityInfo.packageName)) {
-                appCol.addView(makePanelAppRow(ri));
+        // 用缓存的应用列表：避免每次打开面板都全量扫描 PackageManager（手机上会卡 1~2 秒）
+        for (AppListCache.Entry entry : AppListCache.get(this)) {
+            String pkg = entry.info.activityInfo.packageName;
+            if (chosen.contains(pkg)) {
+                appCol.addView(makePanelAppRow(entry.info));
             }
         }
         ScrollView scroll = new ScrollView(this);
@@ -1296,22 +1342,12 @@ public class FloatBallService extends Service
         }
     }
 
-    /** 可启动应用列表（按包名去重、排除自身、按名称排序）。 */
+    /** 可启动应用列表（按包名去重、排除自身、按名称排序）——走缓存，避免重复全量扫描。 */
     public static List<ResolveInfo> loadLaunchableApps(Context ctx) {
-        Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-        List<ResolveInfo> all = ctx.getPackageManager().queryIntentActivities(i, 0);
         List<ResolveInfo> out = new ArrayList<>();
-        HashSet<String> seen = new HashSet<>();
-        for (ResolveInfo ri : all) {
-            String pkg = ri.activityInfo.packageName;
-            if (pkg == null || pkg.startsWith("top.saymzx.floatnavball")) continue;
-            if (!seen.add(pkg)) continue;
-            out.add(ri);
+        for (AppListCache.Entry entry : AppListCache.get(ctx)) {
+            out.add(entry.info);
         }
-        java.text.Collator coll = java.text.Collator.getInstance();
-        Collections.sort(out, (a, b) -> coll.compare(
-                a.loadLabel(ctx.getPackageManager()).toString(),
-                b.loadLabel(ctx.getPackageManager()).toString()));
         return out;
     }
 
