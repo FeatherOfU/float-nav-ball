@@ -13,12 +13,24 @@
         <item name="android:navigationBarColor">@color/background</item>
     </style>
 
+    <!-- 卡片标题：稍大、加粗、紧凑字距，建立清晰层级 -->
     <style name="SectionTitle" parent="TextAppearance.Material3.TitleMedium">
         <item name="android:textColor">@color/text_primary</item>
         <item name="android:textStyle">bold</item>
+        <item name="android:textSize">17sp</item>
+        <item name="android:letterSpacing">0.01</item>
     </style>
 
+    <!-- 正文说明：灰色、行高舒展 -->
     <style name="BodyText" parent="TextAppearance.Material3.BodyMedium">
         <item name="android:textColor">@color/text_secondary</item>
+        <item name="android:lineSpacingExtra">2dp</item>
+    </style>
+
+    <!-- 辅助说明：更浅更小，用于提示性文字 -->
+    <style name="CaptionText" parent="TextAppearance.Material3.BodySmall">
+        <item name="android:textColor">@color/text_tertiary</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:lineSpacingExtra">2dp</item>
     </style>
 </resources>

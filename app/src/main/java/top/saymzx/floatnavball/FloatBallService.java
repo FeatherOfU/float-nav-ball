@@ -26,6 +26,7 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.provider.Settings;
 import android.util.TypedValue;
+import android.view.Choreographer;
 import android.view.Display;
 import android.view.Gravity;
 import android.view.InputDevice;
@@ -135,8 +136,15 @@ public class FloatBallService extends Service
     private long lastMoveTime;            // 上一帧时间戳
     private float velX, velY;             // 松手速度 px/s
     private final Handler flingHandler = new Handler(Looper.getMainLooper());
-    private final Runnable flingRunnable = this::flingStep;
     private boolean flinging = false;
+    // #18 改良：用 Choreographer 把惯性/吸附动画对齐 vsync，帧间隔用真实时间戳。
+    // motionToken 作为代次令牌：启动新动画或取消时递增，旧帧回调发现 token 不符即停止，
+    // 比 removeCallbacks 更可靠（Choreographer 回调无法精确按 Runnable 移除）。
+    private final Choreographer choreographer = Choreographer.getInstance();
+    private int motionToken = 0;
+    private long lastFlingFrameNanos = 0L;   // 惯性上一帧时间戳
+    private long flingStartNanos = 0L;       // 吸附动画起始时间戳
+    private boolean snapAnimating = false;   // 吸附动画进行中
     private final Handler menuHandler = new Handler(Looper.getMainLooper());
 
     // #8 底部隐形触摸带：球隐藏时全宽可点/上滑召回，不依赖找那个小圆点
@@ -283,7 +291,7 @@ public class FloatBallService extends Service
     public void onDestroy() {
         running = false;
         autoHideHandler.removeCallbacks(autoHideRunnable);
-        flingHandler.removeCallbacksAndMessages(null);
+        cancelMotion();
         displayPollHandler.removeCallbacks(displayPollRunnable);
         flinging = false;
         holdHandler.removeCallbacks(holdRunnable);
@@ -375,8 +383,7 @@ public class FloatBallService extends Service
         if (!Settings.canDrawOverlays(this)) return;
         // 关键修复：取消淡出/缩放等残留动画，避免它们的 withEndAction 在召回后
         // 又把刚显示的球 remove 掉（曾导致球消失且无法召回）。
-        flingHandler.removeCallbacksAndMessages(null);
-        flinging = false;
+        cancelMotion();
         ballGeneration++; // 旧淡出动画的 withEndAction 见到代次变化会放弃移除球
         applySizeAndAlphaValuesOnly();
 
@@ -525,8 +532,7 @@ public class FloatBallService extends Service
             public boolean onTouch(View v, MotionEvent event) {
                 switch (event.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
-                        flingHandler.removeCallbacksAndMessages(null);
-                        flinging = false;
+                        cancelMotion();
                         dragging = false;
                         longPressShown = false;
                         autoHideHandler.removeCallbacks(autoHideRunnable); // 有交互，取消回睡
@@ -643,8 +649,7 @@ public class FloatBallService extends Service
                         longPressHandler.removeCallbacks(longPressRunnable);
                         v.setPressed(false);
                         v.animate().scaleX(1f).scaleY(1f).setDuration(140).start();
-                        flingHandler.removeCallbacksAndMessages(null);
-                        flinging = false;
+                        cancelMotion();
                         cancelGesture();
                         gestureMode = false;
                         return true;
@@ -945,20 +950,43 @@ public class FloatBallService extends Service
         float vx = clamp(velX, -MAX_FLING_VELOCITY, MAX_FLING_VELOCITY);
         float vy = clamp(velY, -MAX_FLING_VELOCITY, MAX_FLING_VELOCITY);
         if (Math.abs(vx) >= VELOCITY_SLOP || Math.abs(vy) >= VELOCITY_SLOP) {
-            flingHandler.removeCallbacksAndMessages(null);
+            cancelMotion();
+            motionToken++;
+            final int token = motionToken;
             flinging = true;
-            flingStep();
+            lastFlingFrameNanos = 0L;
+            choreographer.postFrameCallback(new Choreographer.FrameCallback() {
+                @Override public void doFrame(long frameTimeNanos) {
+                    if (token != motionToken || !flinging || !ballAttached) return;
+                    flingStep(frameTimeNanos, token);
+                }
+            });
             return;
         }
         settleBall(edgeThreshold);
     }
 
-    /** 惯性滑行每一帧：速度按摩擦衰减，触边反弹，速度耗尽后落点交给吸附逻辑。 */
-    private void flingStep() {
-        if (!flinging || !ballAttached) return;
+    /** 惯性滑行每一帧：用真实帧间隔推进，摩擦按 dt 换算，触边反弹，速度耗尽交给吸附。 */
+    private void flingStep(long frameTimeNanos, final int token) {
+        if (!flinging || !ballAttached || token != motionToken) return;
+        // 首帧只记录时间戳，不推进（没有上一帧可算 dt）
+        if (lastFlingFrameNanos == 0L) {
+            lastFlingFrameNanos = frameTimeNanos;
+            choreographer.postFrameCallback(new Choreographer.FrameCallback() {
+                @Override public void doFrame(long t) {
+                    if (token == motionToken && flinging) flingStep(t, token);
+                }
+            });
+            return;
+        }
+        // 真实帧间隔（秒），夹到合理范围避免切后台回来后一帧跳很远
+        float dt = (frameTimeNanos - lastFlingFrameNanos) / 1_000_000_000f;
+        lastFlingFrameNanos = frameTimeNanos;
+        dt = Math.max(0.001f, Math.min(dt, 0.05f));
+
         boolean bounced = false;
-        curBallX += velX * 0.016f;
-        curBallY += velY * 0.016f;
+        curBallX += velX * dt;
+        curBallY += velY * dt;
         float minX = -ballSizePx * 0.7f;
         float maxX = screenW - ballSizePx * 0.3f;
         float minY = 0f;
@@ -968,16 +996,22 @@ public class FloatBallService extends Service
         if (curBallY < minY) { curBallY = minY; velY = -velY * BOUNCE_FACTOR; bounced = true; }
         if (curBallY > maxY) { curBallY = maxY; velY = -velY * BOUNCE_FACTOR; bounced = true; }
         updateBallWindow();
-        // 速度耗尽，或回落到快速下坠阈值且已经反弹过（避免贴边无限颤抖）
+        // 速度耗尽，或反弹过且已明显减速（避免贴边无限颤抖）
         if ((Math.abs(velX) < VELOCITY_SLOP && Math.abs(velY) < VELOCITY_SLOP)
                 || (bounced && Math.abs(velX) < VELOCITY_SLOP * 2f)) {
             flinging = false;
             settleBall(Math.max(dp(20), ballSizePx * 0.35f));
             return;
         }
-        velX *= FLING_FRICTION;
-        velY *= FLING_FRICTION;
-        flingHandler.postDelayed(flingRunnable, 16);
+        // 摩擦系数原为"每 16ms"衰减，按真实 dt 换算，保证不同帧率手感一致
+        float friction = (float) Math.pow(FLING_FRICTION, dt / 0.016f);
+        velX *= friction;
+        velY *= friction;
+        choreographer.postFrameCallback(new Choreographer.FrameCallback() {
+            @Override public void doFrame(long t) {
+                if (token == motionToken && flinging) flingStep(t, token);
+            }
+        });
     }
 
     /** 根据当前落点决定边缘吸附 / 顶部守卫 / 普通停靠（带动画）。 */
@@ -1006,26 +1040,31 @@ public class FloatBallService extends Service
         }
     }
 
-    /** 把球平滑移动到目标位置；save=true 时动画完成后记住位置并重排回睡。 */
-    private void animateBallTo(final float targetX, final float targetY, long duration,
+    /** 把球平滑移动到目标位置；save=true 时动画完成后记住位置并重排回睡。对齐 vsync。 */
+    private void animateBallTo(final float targetX, final float targetY, final long duration,
                                final boolean save) {
+        cancelMotion();
+        motionToken++;
+        final int token = motionToken;
         final float fromX = curBallX, fromY = curBallY;
-        long start = System.currentTimeMillis();
-        flingHandler.post(new Runnable() {
-            @Override
-            public void run() {
-                if (!ballAttached) return;
-                float t = Math.min(1f, (System.currentTimeMillis() - start) / (float) duration);
+        flingStartNanos = 0L;
+        snapAnimating = true;
+        choreographer.postFrameCallback(new Choreographer.FrameCallback() {
+            @Override public void doFrame(long frameTimeNanos) {
+                if (token != motionToken || !snapAnimating || !ballAttached) return;
+                if (flingStartNanos == 0L) flingStartNanos = frameTimeNanos;
+                float t = Math.min(1f, (frameTimeNanos - flingStartNanos) / (float) (duration * 1_000_000L));
                 float eased = 1f - (float) Math.pow(1f - t, 3); // ease-out
                 curBallX = fromX + (targetX - fromX) * eased;
                 curBallY = fromY + (targetY - fromY) * eased;
                 updateBallWindow();
                 if (t < 1f) {
-                    flingHandler.postDelayed(this, 16);
+                    choreographer.postFrameCallback(this);
                 } else {
                     curBallX = targetX;
                     curBallY = targetY;
                     updateBallWindow();
+                    snapAnimating = false;
                     if (save) {
                         saveBallPositionRel();
                         scheduleAutoHideIfNeeded();
@@ -1033,6 +1072,14 @@ public class FloatBallService extends Service
                 }
             }
         });
+    }
+
+    /** 取消所有进行中的运动动画（惯性/吸附）。递增令牌使在途的帧回调自动失效。 */
+    private void cancelMotion() {
+        motionToken++;
+        flinging = false;
+        snapAnimating = false;
+        flingHandler.removeCallbacksAndMessages(null);
     }
 
     private static float clamp(float v, float lo, float hi) {

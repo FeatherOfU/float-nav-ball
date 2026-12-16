@@ -7,7 +7,9 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.animation.OvershootInterpolator;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -74,7 +76,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void setFolded(View content, TextView arrow, boolean folded) {
         content.setVisibility(folded ? View.GONE : View.VISIBLE);
-        arrow.setText(folded ? "▶" : "▼");
+        arrow.setText(folded ? "›" : "⌄");
     }
 
     /** 导航卡随模式变形；编辑手势入口跳二级页面。 */
