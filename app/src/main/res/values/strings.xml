@@ -63,6 +63,9 @@
     <string name="usage_7">· 长按悬浮球 → 打开本应用主界面</string>
     <string name="panel_color">侧面板颜色</string>
     <string name="panel_alpha_label">侧面板透明度</string>
+    <string name="nav_mode_label">导航模式</string>
+    <string name="nav_mode_menu">单点菜单</string>
+    <string name="nav_mode_gesture">手势模式</string>
     <string name="ball_card_title">悬浮球配色</string>
     <string name="ball_color">球体颜色</string>
     <string name="left_edge_behavior">左边缘行为</string>

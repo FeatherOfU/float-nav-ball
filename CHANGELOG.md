@@ -2,6 +2,14 @@
 
 悬浮导航球 FloatNavBall 的全部版本变更。格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循语义化版本。
 
+## [1.6.0] — 2026-12-16
+
+### 新增
+- **手势模式**：设置中新增「导航模式」——单点菜单（原交互）与手势模式可切换。手势模式下：
+  - 双击 = 返回；单击暂不绑定（留待后续自定义）。
+  - 长按球蓄力（外圈进度弧 450ms）+ 短震动反馈，进入摇杆态。
+  - 摇杆态：大圆底盘固定在原位，中心小球跟随手指偏移（手游虚拟摇杆手感）；松手按方向触发——上=多任务、下=通知栏、左=侧面板、右=打开设置；不滑动直接松开=回主页。
+
 ## [1.5.2] — 2026-12-16
 
 ### 修复
@@ -74,6 +82,7 @@
 - 触摸坐标校准：自动应对外接触摸屏 / 分辨率 override 造成的坐标空间错位。
 - 顶部守卫：球避开状态栏 / 通知栏触摸带区（系统窗口层级高于悬浮窗）。
 
+[1.6.0]: https://github.com/FeatherOfU/float-nav-ball/compare/v1.5.2...v1.6.0
 [1.5.2]: https://github.com/FeatherOfU/float-nav-ball/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/FeatherOfU/float-nav-ball/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/FeatherOfU/float-nav-ball/compare/v1.4.0...v1.5.0

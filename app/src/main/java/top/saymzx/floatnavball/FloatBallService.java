@@ -142,10 +142,26 @@ public class FloatBallService extends Service
     private static final float RECALL_STRIP_H_DP = 16f;   // 贴底细带，只占系统手势区那一小条
     private static final float RECALL_SWIPE_DP = 24f;     // 上滑超过这个距离才算召回（单纯点按不召回）
 
-    // 长按悬浮球：打开应用主界面
+    // 长按悬浮球：打开应用主界面（菜单模式）
     private final Handler longPressHandler = new Handler(Looper.getMainLooper());
     private final Runnable longPressRunnable = this::openMainActivity;
     private boolean longPressShown = false;
+
+    // ---- 手势模式（虚拟摇杆）----
+    private static final long HOLD_MS = 450L;             // 蓄力时长
+    private static final float JOYPAD_SCALE = 3.0f;       // 摇杆态窗口放大倍数
+    private static final float GESTURE_DEADZONE_DP = 18f; // 判定滑动方向的最小位移
+    private final Handler holdHandler = new Handler(Looper.getMainLooper());
+    private final Runnable holdRunnable = this::onHoldReady;
+    private ValueAnimator holdAnim;                        // 蓄力进度弧动画
+    private boolean gestureMode = false;                   // 当前是否手势模式（按下时快照）
+    private boolean holdInProgress = false;                // 正在蓄力（未就绪）
+    private boolean gestureArmed = false;                  // 已进入摇杆态
+    private float gestureBaseX, gestureBaseY;              // 摇杆底盘中心（原球中心，渲染坐标）
+    private boolean gestureFired = false;                  // 本次手势是否已触发动作
+    private boolean doubleTapPending = false;              // 双击判定：等待第二击
+    private final Handler doubleTapHandler = new Handler(Looper.getMainLooper());
+    private final Runnable doubleTapTimeout = () -> doubleTapPending = false;
 
     // 自动回睡：召回/落点在底部附近且 2s 无交互 → 重新隐藏
     private static final long AUTO_HIDE_DELAY_MS = 2000L;
@@ -246,6 +262,9 @@ public class FloatBallService extends Service
         autoHideHandler.removeCallbacks(autoHideRunnable);
         flingHandler.removeCallbacksAndMessages(null);
         flinging = false;
+        holdHandler.removeCallbacks(holdRunnable);
+        doubleTapHandler.removeCallbacks(doubleTapTimeout);
+        if (holdAnim != null) holdAnim.cancel();
         unregisterPackageReceiver();
         if (prefs != null && selfListener != null) {
             prefs.unregisterOnSharedPreferenceChangeListener(selfListener);
@@ -488,25 +507,52 @@ public class FloatBallService extends Service
                         velY = 0f;
                         v.setPressed(true);
                         v.animate().scaleX(0.94f).scaleY(0.94f).setDuration(80).start();
-                        longPressHandler.postDelayed(longPressRunnable, 700); // 长按 0.7s 开主界面
+
+                        gestureMode = Prefs.getNavMode(FloatBallService.this) == Prefs.NAV_MODE_GESTURE;
+                        cancelGesture(); // 清理上一次可能残留的状态
+                        if (gestureMode) {
+                            // 手势模式：启动蓄力进度弧 + 定时进入摇杆态
+                            holdInProgress = true;
+                            holdHandler.postDelayed(holdRunnable, HOLD_MS);
+                            if (holdAnim != null) holdAnim.cancel();
+                            holdAnim = ValueAnimator.ofFloat(0f, 1f);
+                            holdAnim.setDuration(HOLD_MS);
+                            final NavBallView nbv = (NavBallView) v;
+                            holdAnim.addUpdateListener(a -> {
+                                if (holdInProgress) nbv.setHoldProgress((Float) a.getAnimatedValue());
+                            });
+                            holdAnim.start();
+                        } else {
+                            longPressHandler.postDelayed(longPressRunnable, 700); // 菜单模式：长按开主界面
+                        }
                         return true;
 
                     case MotionEvent.ACTION_MOVE: {
                         float dx = mapTouchX(event.getRawX()) - downRawX;
                         float dy = mapTouchY(event.getRawY()) - downRawY;
+
+                        // 摇杆态：摇杆头跟随手指，不走拖拽
+                        if (gestureArmed) {
+                            updateJoystick(dx, dy);
+                            return true;
+                        }
+
+                        // 蓄力中（手势模式未就绪）：移动超过 slop 则取消蓄力，转普通拖拽
+                        if (holdInProgress && (Math.abs(dx) > touchSlop || Math.abs(dy) > touchSlop)) {
+                            cancelGesture();
+                        }
+
                         if (!dragging && (Math.abs(dx) > touchSlop || Math.abs(dy) > touchSlop)) {
                             dragging = true;
-                            longPressHandler.removeCallbacks(longPressRunnable); // 拖动则取消长按
+                            longPressHandler.removeCallbacks(longPressRunnable);
                             if (menuOpen) removeMenu();
                         }
                         if (dragging) {
                             curBallX = startBallX + dx;
                             curBallY = startBallY + dy;
-                            // 拖拽时允许越过左右边界一点，便于触发边缘吸附
                             curBallX = Math.max(-ballSizePx * 0.7f,
                                     Math.min(curBallX, screenW - ballSizePx * 0.3f));
                             curBallY = Math.max(0, Math.min(curBallY, screenH - ballSizePx));
-                            // #1 跟踪瞬时速度用于松手惯性（最近一帧的 dx/dt，做简单低通）
                             long now = event.getEventTime();
                             float dt = (now - lastMoveTime) / 1000f;
                             if (dt > 0f) {
@@ -518,28 +564,43 @@ public class FloatBallService extends Service
                             lastMoveX = mapTouchX(event.getRawX());
                             lastMoveY = mapTouchY(event.getRawY());
                             lastMoveTime = now;
-                            ballState = STATE_NORMAL; // 拖动中先恢复为普通态
+                            ballState = STATE_NORMAL;
                             updateBallWindow();
                             applyBallAlpha();
                         }
                         return true;
                     }
 
-                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_UP: {
                         longPressHandler.removeCallbacks(longPressRunnable);
                         v.setPressed(false);
                         v.animate().scaleX(1f).scaleY(1f).setDuration(140)
                                 .setInterpolator(new OvershootInterpolator(1.2f)).start();
+
+                        if (gestureArmed) {
+                            // 摇杆态松手：按偏移方向触发手势
+                            float dx = mapTouchX(event.getRawX()) - downRawX;
+                            float dy = mapTouchY(event.getRawY()) - downRawY;
+                            fireGesture(dx, dy);
+                            cancelGesture(); // 收起摇杆、窗口复原
+                            gestureMode = false;
+                            return true;
+                        }
+                        // 蓄力未完成就松手：取消蓄力，当作普通点击/拖拽
+                        if (holdInProgress) cancelGesture();
+
                         boolean wasDragging = dragging;
-                        dragging = false; // 手势已结束：先复位，后续吸附/召回里的自动回睡排程才不会被挡
+                        dragging = false;
                         if (longPressShown) {
-                            // 已打开主界面，本次不触发点击/拖拽逻辑
+                            // 已打开主界面
                         } else if (!wasDragging) {
                             handleBallTap();
                         } else {
                             handleBallDrop();
                         }
+                        gestureMode = false;
                         return true;
+                    }
 
                     case MotionEvent.ACTION_CANCEL:
                         longPressHandler.removeCallbacks(longPressRunnable);
@@ -547,6 +608,8 @@ public class FloatBallService extends Service
                         v.animate().scaleX(1f).scaleY(1f).setDuration(140).start();
                         flingHandler.removeCallbacksAndMessages(null);
                         flinging = false;
+                        cancelGesture();
+                        gestureMode = false;
                         return true;
                 }
                 return false;
@@ -566,9 +629,143 @@ public class FloatBallService extends Service
         }
     }
 
+    // ---------------------------------------------------------------- 手势模式核心
+
+    /** 蓄力完成：进入摇杆态。扩大窗口、显示大底盘、震动。 */
+    private void onHoldReady() {
+        if (!holdInProgress || dragging) return;
+        holdInProgress = false;
+        gestureArmed = true;
+        gestureFired = false;
+        gestureBaseX = curBallX;
+        gestureBaseY = curBallY;
+        if (holdAnim != null) holdAnim.cancel();
+        if (ballView != null) {
+            ballView.setHoldProgress(0f);
+            ballView.setGestureState(true, 0f, 0f, dp(RECALL_SIZE_DP)); // 临时，实际在 move 里更新
+        }
+        expandBallWindowForJoystick();
+        vibrate(20);
+    }
+
+    /** 扩大球窗口到 JOYPAD_SCALE 倍，保持中心（底盘）在原位。 */
+    private void expandBallWindowForJoystick() {
+        if (!ballAttached || ballParams == null) return;
+        int big = (int) (ballSizePx * JOYPAD_SCALE);
+        ballParams.width = big;
+        ballParams.height = big;
+        // 窗口左上角回退 (big-ballSize)/2，使中心与原球中心重合
+        ballParams.x = (int) (gestureBaseX - (big - ballSizePx) / 2f);
+        ballParams.y = (int) (gestureBaseY - (big - ballSizePx) / 2f);
+        try {
+            windowManager.updateViewLayout(ballView, ballParams);
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** 恢复球窗口到正常大小，位置回到底盘中心。 */
+    private void restoreBallWindowFromJoystick() {
+        if (ballView != null) ballView.setGestureState(false, 0f, 0f, 0f);
+        if (!ballAttached || ballParams == null) return;
+        curBallX = gestureBaseX;
+        curBallY = gestureBaseY;
+        ballParams.width = (int) ballSizePx;
+        ballParams.height = (int) ballSizePx;
+        ballParams.x = (int) curBallX;
+        ballParams.y = (int) curBallY;
+        try {
+            windowManager.updateViewLayout(ballView, ballParams);
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** 摇杆态：根据手指位移更新摇杆头位置，返回是否超过阈值。 */
+    private boolean updateJoystick(float dx, float dy) {
+        float maxKnob = ballSizePx * (JOYPAD_SCALE - 1f) / 2f; // 底盘内可偏移半径
+        if (ballView != null) ballView.setGestureState(true, dx, dy, maxKnob);
+        return Math.max(Math.abs(dx), Math.abs(dy)) >= dp(GESTURE_DEADZONE_DP);
+    }
+
+    /** 松手时根据摇杆偏移方向触发手势；未超阈值则视为"长按不滑"=回主页。 */
+    private void fireGesture(float dx, float dy) {
+        if (gestureFired) return;
+        gestureFired = true;
+        float dead = dp(GESTURE_DEADZONE_DP);
+        int action = -1;
+        if (Math.abs(dx) >= dead && Math.abs(dx) > Math.abs(dy)) {
+            action = dx > 0 ? GESTURE_RIGHT : GESTURE_LEFT;
+        } else if (Math.abs(dy) >= dead) {
+            action = dy > 0 ? GESTURE_DOWN : GESTURE_UP;
+        } else {
+            action = GESTURE_HOME; // 长按不滑，松手 = 回主页
+        }
+        switch (action) {
+            case GESTURE_UP:
+                performGlobalNav(AccessibilityService.GLOBAL_ACTION_RECENTS);
+                break;
+            case GESTURE_DOWN:
+                performGlobalNav(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS);
+                break;
+            case GESTURE_LEFT:
+                openSidePanel();
+                break;
+            case GESTURE_RIGHT:
+                openMainActivity();
+                break;
+            case GESTURE_HOME:
+            default:
+                performGlobalNav(AccessibilityService.GLOBAL_ACTION_HOME);
+                break;
+        }
+    }
+
+    private static final int GESTURE_UP = 0;
+    private static final int GESTURE_DOWN = 1;
+    private static final int GESTURE_LEFT = 2;
+    private static final int GESTURE_RIGHT = 3;
+    private static final int GESTURE_HOME = 4;
+
+    private void vibrate(long ms) {
+        try {
+            android.os.Vibrator v = (android.os.Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+            if (v != null) v.vibrate(ms);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 取消蓄力/摇杆态（拖拽、来电等打断时）。 */
+    private void cancelGesture() {
+        holdHandler.removeCallbacks(holdRunnable);
+        if (holdAnim != null) {
+            holdAnim.cancel();
+            holdAnim = null;
+        }
+        if (ballView != null) {
+            ballView.setHoldProgress(0f);
+            if (gestureArmed) ballView.setGestureState(false, 0f, 0f, 0f);
+        }
+        holdInProgress = false;
+        if (gestureArmed) {
+            gestureArmed = false;
+            restoreBallWindowFromJoystick();
+        }
+    }
+
     private void handleBallTap() {
+        // 手势模式：单击暂定不绑定，双击=返回（250ms 内第二次点击）
+        if (gestureMode) {
+            if (doubleTapPending) {
+                doubleTapHandler.removeCallbacks(doubleTapTimeout);
+                doubleTapPending = false;
+                performGlobalNav(AccessibilityService.GLOBAL_ACTION_BACK);
+            } else {
+                doubleTapPending = true;
+                doubleTapHandler.postDelayed(doubleTapTimeout, 250L);
+            }
+            return;
+        }
+        // 菜单模式：原逻辑
         if (ballState == STATE_EDGE) {
-            // 从边缘弹出为完全可见
             popOutFromEdge();
         } else {
             if (menuOpen) removeMenu();

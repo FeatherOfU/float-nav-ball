@@ -219,6 +219,19 @@ public final class Prefs {
         }
     }
 
+    // ---- 导航模式 ----
+    public static final String KEY_NAV_MODE = "nav_mode";
+    public static final int NAV_MODE_MENU = 0;    // 单点菜单模式（默认，现有交互）
+    public static final int NAV_MODE_GESTURE = 1; // 手势模式
+
+    public static int getNavMode(Context ctx) {
+        return clampInt(get(ctx).getInt(KEY_NAV_MODE, NAV_MODE_MENU), 0, 1);
+    }
+
+    public static void setNavMode(Context ctx, int mode) {
+        get(ctx).edit().putInt(KEY_NAV_MODE, clampInt(mode, 0, 1)).apply();
+    }
+
     // ---- 边缘行为 ----
     public static final String KEY_LEFT_EDGE_BEHAVIOR = "left_edge_behavior";
     public static final String KEY_RIGHT_EDGE_BEHAVIOR = "right_edge_behavior";

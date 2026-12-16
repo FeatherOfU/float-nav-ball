@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <!--  post notifications（前台服务通知） -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 手势就绪时的短震动反馈 -->
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <!-- Android 11+ 包可见性：不声明就查不全可启动应用列表 -->
     <queries>

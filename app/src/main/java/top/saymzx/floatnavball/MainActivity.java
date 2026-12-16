@@ -36,6 +36,7 @@ public class MainActivity extends AppCompatActivity {
         setContentView(binding.getRoot());
 
         setupSliders();
+        setupNavMode();
         setupRecallControls();
         setupSwitch();
         setupButtons();
@@ -46,6 +47,24 @@ public class MainActivity extends AppCompatActivity {
         setupBallColor();
         setupEdgeBehavior();
         requestNotifPermissionIfNeeded();
+    }
+
+    private void setupNavMode() {
+        binding.btnNavMenu.setOnClickListener(v -> {
+            Prefs.setNavMode(this, Prefs.NAV_MODE_MENU);
+            refreshNavModeButtons();
+        });
+        binding.btnNavGesture.setOnClickListener(v -> {
+            Prefs.setNavMode(this, Prefs.NAV_MODE_GESTURE);
+            refreshNavModeButtons();
+        });
+        refreshNavModeButtons();
+    }
+
+    private void refreshNavModeButtons() {
+        int mode = Prefs.getNavMode(this);
+        binding.btnNavMenu.setAlpha(mode == Prefs.NAV_MODE_MENU ? 1f : 0.4f);
+        binding.btnNavGesture.setAlpha(mode == Prefs.NAV_MODE_GESTURE ? 1f : 0.4f);
     }
 
     private void setupRecallControls() {
@@ -323,6 +342,7 @@ public class MainActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         refreshPermissionStatus();
+        refreshNavModeButtons();
         refreshColorButtons();
         refreshMenuColorButtons();
         refreshBallColor();
