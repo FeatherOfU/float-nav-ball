@@ -327,6 +327,15 @@ public final class Prefs {
         return new float[]{defX, defY};
     }
 
+    /** 读取已存的位置比例（无记录返回 null）。用于分辨率变化时按"干净比例"重定位。 */
+    public static float[] getStoredRatio(Context ctx) {
+        SharedPreferences sp = get(ctx);
+        float rx = sp.getFloat(KEY_POS_RATIO_X, -1f);
+        float ry = sp.getFloat(KEY_POS_RATIO_Y, -1f);
+        if (rx < 0f || ry < 0f) return null;
+        return new float[]{rx, ry};
+    }
+
     /** 存球位置：按比例存（相对当前屏幕尺寸），分辨率变化后仍能还原相对位置。 */
     public static void savePosition(Context ctx, float x, float y, float curW, float curH, float ballSize) {
         float maxX = Math.max(1f, curW - ballSize);

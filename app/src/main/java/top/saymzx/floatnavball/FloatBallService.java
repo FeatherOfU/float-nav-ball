@@ -207,8 +207,12 @@ public class FloatBallService extends Service
         selfListener = this;
         touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
         updateScreenSize();
+        lastDensity = getResources().getDisplayMetrics().density;
+        lastScreenW = screenW;
+        lastScreenH = screenH;
         createNotificationChannel();
         registerPackageReceiver();
+        displayPollHandler.postDelayed(displayPollRunnable, DISPLAY_POLL_MS);
         try {
             displayManager = (DisplayManager) getSystemService(DISPLAY_SERVICE);
             if (displayManager != null) {
@@ -274,6 +278,7 @@ public class FloatBallService extends Service
         running = false;
         autoHideHandler.removeCallbacks(autoHideRunnable);
         flingHandler.removeCallbacksAndMessages(null);
+        displayPollHandler.removeCallbacks(displayPollRunnable);
         flinging = false;
         holdHandler.removeCallbacks(holdRunnable);
         doubleTapHandler.removeCallbacks(doubleTapTimeout);
@@ -1715,6 +1720,45 @@ public class FloatBallService extends Service
     }
 
     private int lastScreenW = -1, lastScreenH = -1;
+    // 主动轮询显示配置：远控软件用 wm size+density 双 override 时，
+    // DisplayListener / onConfigurationChanged 可能不触发，改为每秒主动检测。
+    private float lastDensity = -1f;
+    private final Handler displayPollHandler = new Handler(Looper.getMainLooper());
+    private static final long DISPLAY_POLL_MS = 1000L;
+    private final Runnable displayPollRunnable = new Runnable() {
+        @Override
+        public void run() {
+            try {
+                Point p = new Point();
+                windowManager.getDefaultDisplay().getRealSize(p);
+                float density = getResources().getDisplayMetrics().density;
+                if (p.x != screenW || p.y != screenH || Math.abs(density - lastDensity) > 0.01f) {
+                    // 显示配置变化：用 Prefs 存的干净比例重定位（不依赖可能被 WMS 改动的当前坐标）
+                    onDisplayConfigChanged(p.x, p.y, density);
+                }
+            } catch (Throwable ignored) {
+            }
+            displayPollHandler.postDelayed(this, DISPLAY_POLL_MS);
+        }
+    };
+
+    /** 显示配置（尺寸或密度）变化：按干净比例把球放回对应位置，并同步球尺寸。 */
+    private void onDisplayConfigChanged(int newW, int newH, float newDensity) {
+        screenW = newW;
+        screenH = newH;
+        lastDensity = newDensity;
+        // 密度变了：球的物理尺寸按 dp 重算（ballSizePx = dp(sizeDp)）
+        ballSizePx = dp(Prefs.getSizeDp(this));
+        calibrateTouchScale();
+        float[] ratio = Prefs.getStoredRatio(this);
+        if (ratio != null && ballAttached) {
+            float maxX = Math.max(1f, screenW - ballSizePx);
+            float maxY = Math.max(1f, screenH - ballSizePx);
+            curBallX = clamp(ratio[0] * maxX, 0f, maxX);
+            curBallY = clamp(ratio[1] * maxY, 0f, maxY);
+            updateBallWindow();
+        }
+    }
 
     // 监听显示尺寸变化（wm size override 不触发 onConfigurationChanged，但会触发 DisplayListener）
     private DisplayManager displayManager;
