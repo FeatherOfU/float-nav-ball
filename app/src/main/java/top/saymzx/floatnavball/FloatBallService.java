@@ -161,19 +161,19 @@ public class FloatBallService extends Service
     private SharedPreferences prefs;
     private SharedPreferences.OnSharedPreferenceChangeListener selfListener;
 
-    // 安装/卸载应用时使应用列表缓存失效
+    // 真正安装/卸载应用时使应用列表缓存失效（不监听 PACKAGE_CHANGED——它在手机上过于敏感，
+    // 会频繁误伤缓存；App 更新产生的 REMOVED+ADDED 用 EXTRA_REPLACING 过滤掉）
     private boolean packageReceiverRegistered = false;
     private final BroadcastReceiver packageReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
             if (intent == null || intent.getAction() == null) return;
             String action = intent.getAction();
-            if (Intent.ACTION_PACKAGE_ADDED.equals(action)
-                    || Intent.ACTION_PACKAGE_REMOVED.equals(action)
-                    || Intent.ACTION_PACKAGE_CHANGED.equals(action)) {
-                // 排除本应用自身更新造成的失效无妨；缓存失效后下次打开面板再重扫
-                AppListCache.invalidate();
-            }
+            if (!Intent.ACTION_PACKAGE_ADDED.equals(action)
+                    && !Intent.ACTION_PACKAGE_REMOVED.equals(action)) return;
+            boolean replacing = intent.getBooleanExtra(Intent.EXTRA_REPLACING, false);
+            if (replacing) return; // 更新（卸载旧+装新）不算真正增删，缓存仍有效
+            AppListCache.invalidate(context);
         }
     };
 
@@ -195,7 +195,6 @@ public class FloatBallService extends Service
             IntentFilter filter = new IntentFilter();
             filter.addAction(Intent.ACTION_PACKAGE_ADDED);
             filter.addAction(Intent.ACTION_PACKAGE_REMOVED);
-            filter.addAction(Intent.ACTION_PACKAGE_CHANGED);
             filter.addDataScheme("package");
             registerReceiver(packageReceiver, filter);
             packageReceiverRegistered = true;
@@ -1177,9 +1176,8 @@ public class FloatBallService extends Service
         Set<String> chosen = Prefs.getPanelApps(this);
         // 用缓存的应用列表：避免每次打开面板都全量扫描 PackageManager（手机上会卡 1~2 秒）
         for (AppListCache.Entry entry : AppListCache.get(this)) {
-            String pkg = entry.info.activityInfo.packageName;
-            if (chosen.contains(pkg)) {
-                appCol.addView(makePanelAppRow(entry.info));
+            if (chosen.contains(entry.pkg)) {
+                appCol.addView(makePanelAppRow(entry.pkg, entry.cls));
             }
         }
         ScrollView scroll = new ScrollView(this);
@@ -1274,14 +1272,22 @@ public class FloatBallService extends Service
         }
     }
 
-    private View makePanelAppRow(ResolveInfo ri) {
+    private View makePanelAppRow(final String pkg, final String cls) {
+        // 图标按包名实时取（轻量）：缓存里不存 Drawable，避免进程重建后失效
+        Drawable icon;
+        try {
+            icon = getPackageManager().getApplicationIcon(pkg);
+        } catch (Throwable t) {
+            icon = ContextCompat.getDrawable(this, R.drawable.ic_settings);
+        }
+        final Drawable launchIcon = icon;
         return makePanelRowBase(
-                ri.loadIcon(getPackageManager()),
+                launchIcon,
                 () -> {
                     try {
                         Intent launch = new Intent(Intent.ACTION_MAIN)
                                 .addCategory(Intent.CATEGORY_LAUNCHER);
-                        launch.setClassName(ri.activityInfo.packageName, ri.activityInfo.name);
+                        launch.setClassName(pkg, cls);
                         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                         startActivity(launch);
                     } catch (Throwable t) {
@@ -1342,13 +1348,9 @@ public class FloatBallService extends Service
         }
     }
 
-    /** 可启动应用列表（按包名去重、排除自身、按名称排序）——走缓存，避免重复全量扫描。 */
-    public static List<ResolveInfo> loadLaunchableApps(Context ctx) {
-        List<ResolveInfo> out = new ArrayList<>();
-        for (AppListCache.Entry entry : AppListCache.get(ctx)) {
-            out.add(entry.info);
-        }
-        return out;
+    /** 可启动应用列表缓存条目——走缓存，避免重复全量扫描。 */
+    public static List<AppListCache.Entry> loadLaunchableApps(Context ctx) {
+        return AppListCache.get(ctx);
     }
 
     private int overlayType() {

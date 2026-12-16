@@ -85,7 +85,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void showPanelAppsDialog() {
-        List<ResolveInfo> apps = FloatBallService.loadLaunchableApps(this);
+        List<AppListCache.Entry> apps = FloatBallService.loadLaunchableApps(this);
         if (apps.isEmpty()) {
             Toast.makeText(this, R.string.panel_no_apps, Toast.LENGTH_SHORT).show();
             return;
@@ -94,8 +94,8 @@ public class MainActivity extends AppCompatActivity {
         String[] labels = new String[apps.size()];
         boolean[] checks = new boolean[apps.size()];
         for (int i = 0; i < apps.size(); i++) {
-            labels[i] = apps.get(i).loadLabel(getPackageManager()).toString();
-            checks[i] = chosen.contains(apps.get(i).activityInfo.packageName);
+            labels[i] = apps.get(i).label;
+            checks[i] = chosen.contains(apps.get(i).pkg);
         }
         new androidx.appcompat.app.AlertDialog.Builder(this)
                 .setTitle(R.string.panel_apps_title)
@@ -103,7 +103,7 @@ public class MainActivity extends AppCompatActivity {
                 .setPositiveButton(R.string.ok, (d, w) -> {
                     Set<String> set = new HashSet<>();
                     for (int i = 0; i < apps.size(); i++) {
-                        if (checks[i]) set.add(apps.get(i).activityInfo.packageName);
+                        if (checks[i]) set.add(apps.get(i).pkg);
                     }
                     Prefs.setPanelApps(this, set);
                 })
