@@ -150,4 +150,16 @@
     <!-- 提示 -->
     <string name="torch_unavailable">手电筒不可用或未授权相机权限</string>
     <string name="need_camera_permission">手电筒需要相机权限</string>
+
+    <!-- 首次安装引导：导航方式二选一 -->
+    <string name="onboard_title">选择导航方式</string>
+    <string name="onboard_subtitle">两种操作方式，选一种开始使用（之后可在设置中随时切换）</string>
+    <string name="onboard_menu_title">单点菜单</string>
+    <string name="onboard_menu_tagline">点按悬浮球展开菜单，直观易上手</string>
+    <string name="onboard_menu_points">• 点按球：展开「返回 / 主页 / 多任务 / 通知栏 / 侧面板」\n• 长按 0.7 秒：打开本应用设置\n• 菜单项可自由增删、排序、换动作</string>
+    <string name="onboard_gesture_title">手势模式</string>
+    <string name="onboard_gesture_tagline">用手势直接操作，动作可自定义</string>
+    <string name="onboard_gesture_points">• 双击：返回\n• 长按约 0.3 秒，出现进度弧后进入摇杆，朝方向滑动触发：上=多任务 / 下=通知栏 / 左=侧面板 / 右=打开设置；不滑动直接松开=回主页\n• 7 个手势均可自定义绑定动作</string>
+    <string name="onboard_enter">进入</string>
+    <string name="onboard_hint">请先选择一种导航方式</string>
 </resources>

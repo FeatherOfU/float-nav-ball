@@ -321,6 +321,15 @@ public final class Prefs {
     public static final int NAV_MODE_MENU = 0;    // 单点菜单模式（默认，现有交互）
     public static final int NAV_MODE_GESTURE = 1; // 手势模式
 
+    // ---- 首次安装引导：是否已完成导航方式二选一 ----
+    public static final String KEY_ONBOARDING_DONE = "onboarding_done";
+    public static boolean isOnboardingDone(Context ctx) {
+        return get(ctx).getBoolean(KEY_ONBOARDING_DONE, false);
+    }
+    public static void setOnboardingDone(Context ctx) {
+        get(ctx).edit().putBoolean(KEY_ONBOARDING_DONE, true).apply();
+    }
+
     public static int getNavMode(Context ctx) {
         return clampInt(get(ctx).getInt(KEY_NAV_MODE, NAV_MODE_MENU), 0, 1);
     }
