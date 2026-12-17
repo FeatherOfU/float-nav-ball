@@ -76,6 +76,24 @@
             android:exported="false"
             android:label="@string/about_title" />
 
+        <!-- 实验室（体感玩法入口） -->
+        <activity
+            android:name=".LabActivity"
+            android:exported="false"
+            android:label="@string/lab_title" />
+
+        <!-- 甩动召唤球设置页 -->
+        <activity
+            android:name=".ShakeSettingsActivity"
+            android:exported="false"
+            android:label="@string/shake_title" />
+
+        <!-- 双击背面换边设置页 -->
+        <activity
+            android:name=".BackTapSettingsActivity"
+            android:exported="false"
+            android:label="@string/lab_backtap" />
+
 
 
 

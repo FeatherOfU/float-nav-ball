@@ -464,6 +464,89 @@ public final class Prefs {
         get(ctx).edit().putInt(KEY_HOLD_DURATION_MS, clampInt(ms, MIN_HOLD_MS, MAX_HOLD_MS)).apply();
     }
 
+    // ---- #29 甩动召唤球 ----
+    public static final String KEY_SHAKE_ENABLED = "shake_enabled";
+    public static final String KEY_SHAKE_NORMAL = "shake_state_normal";
+    public static final String KEY_SHAKE_EDGE = "shake_state_edge";
+    public static final String KEY_SHAKE_RECALL = "shake_state_recall";
+    public static final String KEY_SHAKE_MODE = "shake_mode";        // 0=召唤回固定位置 1=按甩动方向移动
+    public static final String KEY_SHAKE_SENSITIVITY = "shake_sensitivity"; // 0-100
+    public static final String KEY_SHAKE_ELASTICITY = "shake_elasticity";   // 0-100 → 弹性 0.3-0.9
+    public static final String KEY_SHAKE_TARGET_X = "shake_target_rx";      // 目标位置百分比 0-1
+    public static final String KEY_SHAKE_TARGET_Y = "shake_target_ry";
+    public static final String KEY_SHAKE_FLIP_X = "shake_flip_x";           // 方向校准：左右反转
+    public static final String KEY_SHAKE_FLIP_Y = "shake_flip_y";           // 方向校准：上下反转
+    public static final String KEY_SHAKE_SETTLE_MS = "shake_settle_ms";     // 召回收敛前的乱弹时长
+    public static final int DEFAULT_SHAKE_SETTLE_MS = 1500;
+    public static final String KEY_DOUBLE_TAP_BACK = "double_tap_back";   // 双击背面换边
+    public static final int SHAKE_MODE_SUMMON = 0;
+    public static final int SHAKE_MODE_DIRECTION = 1;
+    public static final int DEFAULT_SHAKE_SENSITIVITY = 50;
+    public static final int DEFAULT_SHAKE_ELASTICITY = 70;
+
+    public static boolean isShakeEnabled(Context ctx) {
+        return get(ctx).getBoolean(KEY_SHAKE_ENABLED, false);
+    }
+    public static void setShakeEnabled(Context ctx, boolean v) {
+        get(ctx).edit().putBoolean(KEY_SHAKE_ENABLED, v).apply();
+    }
+    public static boolean isShakeStateOn(Context ctx, String key) {
+        return get(ctx).getBoolean(key, false);
+    }
+    public static void setShakeState(Context ctx, String key, boolean v) {
+        get(ctx).edit().putBoolean(key, v).apply();
+    }
+    public static int getShakeMode(Context ctx) {
+        return clampInt(get(ctx).getInt(KEY_SHAKE_MODE, SHAKE_MODE_SUMMON), 0, 1);
+    }
+    public static void setShakeMode(Context ctx, int mode) {
+        get(ctx).edit().putInt(KEY_SHAKE_MODE, clampInt(mode, 0, 1)).apply();
+    }
+    public static int getShakeSensitivity(Context ctx) {
+        return clampInt(get(ctx).getInt(KEY_SHAKE_SENSITIVITY, DEFAULT_SHAKE_SENSITIVITY), 0, 100);
+    }
+    public static void setShakeSensitivity(Context ctx, int v) {
+        get(ctx).edit().putInt(KEY_SHAKE_SENSITIVITY, clampInt(v, 0, 100)).apply();
+    }
+    public static int getShakeElasticity(Context ctx) {
+        return clampInt(get(ctx).getInt(KEY_SHAKE_ELASTICITY, DEFAULT_SHAKE_ELASTICITY), 0, 100);
+    }
+    public static void setShakeElasticity(Context ctx, int v) {
+        get(ctx).edit().putInt(KEY_SHAKE_ELASTICITY, clampInt(v, 0, 100)).apply();
+    }
+    /** 弹性滑条 0-100 → 弹性系数 0.30-0.90。 */
+    public static float shakeElasticityFactor(Context ctx) {
+        return 0.30f + (getShakeElasticity(ctx) / 100f) * 0.60f;
+    }
+    /** 召唤目标位置（百分比），默认屏幕中上。 */
+    public static float[] getShakeTarget(Context ctx) {
+        return new float[]{
+                clamp(get(ctx).getFloat(KEY_SHAKE_TARGET_X, 0.5f), 0f, 1f),
+                clamp(get(ctx).getFloat(KEY_SHAKE_TARGET_Y, 0.35f), 0f, 1f)
+        };
+    }
+    public static void setShakeTarget(Context ctx, float rx, float ry) {
+        get(ctx).edit()
+                .putFloat(KEY_SHAKE_TARGET_X, clamp(rx, 0f, 1f))
+                .putFloat(KEY_SHAKE_TARGET_Y, clamp(ry, 0f, 1f)).apply();
+    }
+    public static boolean isShakeFlipX(Context ctx) { return get(ctx).getBoolean(KEY_SHAKE_FLIP_X, false); }
+    public static boolean isShakeFlipY(Context ctx) { return get(ctx).getBoolean(KEY_SHAKE_FLIP_Y, false); }
+    public static void setShakeFlipX(Context ctx, boolean v) { get(ctx).edit().putBoolean(KEY_SHAKE_FLIP_X, v).apply(); }
+    public static void setShakeFlipY(Context ctx, boolean v) { get(ctx).edit().putBoolean(KEY_SHAKE_FLIP_Y, v).apply(); }
+    public static int getShakeSettleMs(Context ctx) {
+        return clampInt(get(ctx).getInt(KEY_SHAKE_SETTLE_MS, DEFAULT_SHAKE_SETTLE_MS), 500, 4000);
+    }
+    public static void setShakeSettleMs(Context ctx, int ms) {
+        get(ctx).edit().putInt(KEY_SHAKE_SETTLE_MS, clampInt(ms, 500, 4000)).apply();
+    }
+    public static boolean isDoubleTapBackEnabled(Context ctx) {
+        return get(ctx).getBoolean(KEY_DOUBLE_TAP_BACK, false);
+    }
+    public static void setDoubleTapBackEnabled(Context ctx, boolean v) {
+        get(ctx).edit().putBoolean(KEY_DOUBLE_TAP_BACK, v).apply();
+    }
+
     private static int clampInt(int v, int lo, int hi) {
         return Math.max(lo, Math.min(hi, v));
     }

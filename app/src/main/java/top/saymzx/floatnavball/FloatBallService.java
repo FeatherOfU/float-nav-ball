@@ -21,6 +21,10 @@ import android.graphics.PixelFormat;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
 import android.hardware.display.DisplayManager;
 import android.os.Build;
 import android.os.Handler;
@@ -207,6 +211,35 @@ public class FloatBallService extends Service
     private final Handler autoHideHandler = new Handler(Looper.getMainLooper());
     private final Runnable autoHideRunnable = this::autoHideNow;
 
+    // ---- #29 甩动召唤球 ----
+    private SensorManager sensorManager;
+    private Sensor shakeSensor;
+    private Sensor backSensor;                         // 翻转换边：加速度计三轴
+    private boolean shakeSensorRegistered = false;
+    private long lastShakeTimeMs = 0L;                 // 触发冷却
+    private static final long SHAKE_COOLDOWN_MS = 1000L;
+    private int shakeMotionToken = 0;                  // 甩动抛球动画代次
+    private boolean shakeThrowing = false;             // 甩动抛球进行中
+    private long lastShakeEdgeVibrateMs = 0L;          // 上次撞边震动时间（防贴边连震）
+    private int shakePhase = 0;                        // 0=自由乱弹 1=收敛到目标
+    private long shakePhaseStartMs = 0L;               // 自由弹阶段起始时间
+    private float shakeGoalX, shakeGoalY;              // 收敛目标（像素）
+    private long lastBackTapMs = 0L;                   // 翻转换边：上次冲击时间
+    private long lastBackSwapMs = 0L;                  // 翻转换边：上次换边时间（冷却）
+    private float backGravityBase = 9.8f;             // 加速度模基线（≈9.8 恒定）
+    private float backGzBase = 9.8f;                  // 重力 Z 分量基线：判姿态（背面朝天≈-9.8）
+    private boolean backPulseActive = false;          // 是否正在一次冲击脉冲中
+    private long backPulseStartMs = 0L;               // 脉冲起始
+    private float backPulsePeak = 0f;                 // 脉冲峰值偏离
+    private float backPulseMinAz = 9.8f;              // 脉冲期间观测到的最小 Z（判姿态：背面朝天为负）
+    private boolean faceDownLocked = false;           // 姿态翻转：已翻到背面朝天，等翻回来才解锁
+    private final SensorEventListener shakeListener = new SensorEventListener() {
+        @Override public void onSensorChanged(SensorEvent e) {
+            onShakeSensor(e);
+        }
+        @Override public void onAccuracyChanged(Sensor sensor, int accuracy) { }
+    };
+
     // 触摸坐标 -> 渲染坐标 的映射（应对外接屏 wm size override 造成的坐标空间错位）
     private float touchScaleX = 1f, touchScaleY = 1f;
     private float touchOffX = 0f, touchOffY = 0f;
@@ -317,6 +350,7 @@ public class FloatBallService extends Service
 
         if (Prefs.isEnabled(this)) {
             showBall(true);
+            refreshShakeSensor();
         } else {
             removeBall();
             stopSelf();
@@ -340,6 +374,12 @@ public class FloatBallService extends Service
         } catch (Throwable ignored) {
         }
         unregisterPackageReceiver();
+        cancelShake();
+        if (shakeSensorRegistered) {
+            try { if (sensorManager != null) sensorManager.unregisterListener(shakeListener); }
+            catch (Throwable ignored) { }
+            shakeSensorRegistered = false;
+        }
         if (prefs != null && selfListener != null) {
             prefs.unregisterOnSharedPreferenceChangeListener(selfListener);
         }
@@ -497,6 +537,11 @@ public class FloatBallService extends Service
                 || Prefs.KEY_IMG_BALL.equals(key) || Prefs.KEY_MASK_BALL.equals(key)
                 || Prefs.KEY_MASK_COLOR_BALL.equals(key)) {
             applyBallColor(); // 球体配色 / 图片 / 遮罩实时生效
+        } else if (Prefs.KEY_SHAKE_ENABLED.equals(key) || Prefs.KEY_SHAKE_NORMAL.equals(key)
+                || Prefs.KEY_SHAKE_EDGE.equals(key) || Prefs.KEY_SHAKE_RECALL.equals(key)
+                || Prefs.KEY_SHAKE_MODE.equals(key) || Prefs.KEY_SHAKE_SENSITIVITY.equals(key)
+                || Prefs.KEY_SHAKE_ELASTICITY.equals(key) || Prefs.KEY_DOUBLE_TAP_BACK.equals(key)) {
+            refreshShakeSensor(); // 甩动/翻转换边设置实时生效
         }
     }
 
@@ -587,6 +632,7 @@ public class FloatBallService extends Service
         }
         removeRecall();
         scheduleAutoHideIfNeeded(); // 召回后若停在底部附近，2s 无交互自动回睡
+        refreshShakeSensor();
     }
 
     private void applySizeAndAlphaValuesOnly() {
@@ -1121,6 +1167,300 @@ public class FloatBallService extends Service
         }
     }
 
+    // ---------------------------------------------------------------- #29 甩动召唤球
+
+    /** 当前球状态是否允许甩动生效（按用户勾选的三状态开关；常态也在内）。 */
+    private boolean shakeAllowedForState() {
+        if (!Prefs.isShakeEnabled(this)) return false;
+        if (ballState == STATE_NORMAL) return Prefs.isShakeStateOn(this, Prefs.KEY_SHAKE_NORMAL);
+        if (ballState == STATE_EDGE)    return Prefs.isShakeStateOn(this, Prefs.KEY_SHAKE_EDGE);
+        if (ballState == STATE_HIDDEN)  return Prefs.isShakeStateOn(this, Prefs.KEY_SHAKE_RECALL);
+        return false;
+    }
+
+    /** 传感器开关：甩动（任一状态开）或翻转换边任一开启，且悬浮球启用 → 注册。
+     *  翻转换边要"全部生效"，故它开着时传感器常驻；只有甩动时仍按状态省电。 */
+    private boolean shakeSensorWanted() {
+        if (!Prefs.isEnabled(this)) return false;
+        if (Prefs.isDoubleTapBackEnabled(this)) return true; // 翻转换边需全程监听
+        if (!Prefs.isShakeEnabled(this)) return false;
+        // 仅甩动：勾选了任一状态就注册（球可见态是否监听取决于"常态"开关）
+        return Prefs.isShakeStateOn(this, Prefs.KEY_SHAKE_NORMAL)
+                || Prefs.isShakeStateOn(this, Prefs.KEY_SHAKE_EDGE)
+                || Prefs.isShakeStateOn(this, Prefs.KEY_SHAKE_RECALL);
+    }
+
+    private void refreshShakeSensor() {
+        boolean want = shakeSensorWanted();
+        if (want && !shakeSensorRegistered) {
+            // 重新注册时清空脉冲/姿态状态，避免残留半截脉冲导致误判
+            backPulseActive = false;
+            lastBackTapMs = 0L;
+            backPulseMinAz = 9.8f;
+            faceDownLocked = false;
+            faceDownFrameCount = 0;
+            try {
+                if (sensorManager == null) {
+                    sensorManager = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
+                }
+                if (sensorManager != null) {
+                    // 甩动用线性加速度（去重力），翻转换边用加速度计三轴（冲击尖峰）
+                    shakeSensor = sensorManager.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION);
+                    if (shakeSensor == null) {
+                        shakeSensor = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+                    }
+                    if (shakeSensor != null) {
+                        sensorManager.registerListener(shakeListener, shakeSensor,
+                                SensorManager.SENSOR_DELAY_NORMAL);
+                    }
+                    backSensor = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+                    if (backSensor != null && backSensor != shakeSensor) {
+                        // 敲击是很短促的脉冲，用高采样率避免漏检
+                        sensorManager.registerListener(shakeListener, backSensor,
+                                SensorManager.SENSOR_DELAY_GAME);
+                    }
+                    shakeSensorRegistered = true;
+                }
+            } catch (Throwable ignored) {
+                shakeSensorRegistered = false;
+            }
+        } else if (!want && shakeSensorRegistered) {
+            try { if (sensorManager != null) sensorManager.unregisterListener(shakeListener); }
+            catch (Throwable ignored) { }
+            shakeSensorRegistered = false;
+        }
+    }
+
+    /** 传感器事件分发：加速度计三轴→翻转换边；平面加速度→甩动召唤。 */
+    private void onShakeSensor(SensorEvent e) {
+        if (!shakeSensorRegistered || e.values == null || e.values.length < 3) return;
+        int type = e.sensor == null ? -1 : e.sensor.getType();
+
+        // —— 翻转换边：纯姿态翻转（屏幕朝上 → 背面朝天）检测 ——
+        if (type == Sensor.TYPE_ACCELEROMETER && Prefs.isDoubleTapBackEnabled(this)) {
+            detectFaceDownFlip(e.values[2]);
+        }
+
+        // —— 甩动召唤（平面加速度，按状态开关）——
+        if (!shakeAllowedForState()) return;
+        boolean isShakeSource = (shakeSensor != null && e.sensor == shakeSensor)
+                || (shakeSensor == null && type == Sensor.TYPE_LINEAR_ACCELERATION);
+        if (!isShakeSource) return;
+        if (dragging || gestureArmed || previewMode) return;
+        long now = System.currentTimeMillis();
+        if (now - lastShakeTimeMs < SHAKE_COOLDOWN_MS) return;
+
+        float ax = e.values[0], ay = e.values[1];
+        // 加速度计是"设备固定坐标系"，不随屏幕旋转；旋到屏幕坐标系，横屏左右甩才对
+        float sx, sy;
+        int rot;
+        try { rot = windowManager.getDefaultDisplay().getRotation(); }
+        catch (Throwable t) { rot = android.view.Surface.ROTATION_0; }
+        switch (rot) {
+            case android.view.Surface.ROTATION_90:  sx = -ay; sy = -ax; break;
+            case android.view.Surface.ROTATION_180: sx = -ax;  sy = ay;  break;
+            case android.view.Surface.ROTATION_270: sx = ay;   sy = ax;  break;
+            default:                                 sx = ax;   sy = -ay; break; // ROTATION_0
+        }
+        // 方向校准开关（折叠机/外接屏等特殊情况，用户实测后自行反转）
+        if (Prefs.isShakeFlipX(this)) sx = -sx;
+        if (Prefs.isShakeFlipY(this)) sy = -sy;
+
+        // 灵敏度 0-100 → 阈值：高灵敏度阈值低（轻甩即可），低灵敏度阈值高（要用力）
+        int sens = Prefs.getShakeSensitivity(this);
+        float threshold = 10f - (sens / 100f) * 8.5f; // 10(低敏) → 1.5(高敏) m/s²
+        // 用合力大小判定是否达到甩动强度；两轴分量都保留，斜向甩就是斜向（不再只取主导轴）
+        float strength = (float) Math.hypot(sx, sy);
+        if (strength < threshold) return;
+
+        lastShakeTimeMs = now;
+        triggerShake(sx, sy, strength);
+    }
+
+    /** 甩动触发：把球从隐藏/边缘态恢复，按甩动方向抛出。召唤模式先乱弹2秒再收敛到指定位置。 */
+    private void triggerShake(float dirX, float dirY, float strength) {
+        runOnUiThreadForShake(() -> {
+            if (!Prefs.isEnabled(this) || !Settings.canDrawOverlays(this)) return;
+            boolean summon = Prefs.getShakeMode(this) == Prefs.SHAKE_MODE_SUMMON;
+            // 恢复球到可见态，放在屏幕中间，保证四周都有弹的空间
+            showBall(true);
+            cancelShake();
+            curBallX = screenW / 2f - ballSizePx / 2f;
+            curBallY = screenH / 2f - ballSizePx / 2f;
+            updateBallWindow();
+
+            float vx = dirX, vy = dirY;
+            if (vx == 0f && vy == 0f) vx = 1f;
+            float norm = (float) Math.hypot(vx, vy);
+            vx /= norm; vy /= norm;
+            float kick = dp(1500) + Math.min(strength, 25f) * dp(120);
+            shakeVelX = vx * kick;
+            shakeVelY = vy * kick;
+
+            shakePhase = 0;
+            shakePhaseStartMs = System.currentTimeMillis();
+            if (summon) {
+                float[] t = Prefs.getShakeTarget(this);
+                shakeGoalX = t[0] * (screenW - ballSizePx);
+                shakeGoalY = t[1] * (screenH - ballSizePx);
+            }
+            shakeThrowing = true;
+            lastShakeFrameNanos = 0L;
+            final int token = ++shakeMotionToken;
+            choreographer.postFrameCallback(t -> shakeFlingStep(t, token));
+        });
+    }
+
+    private float shakeVelX, shakeVelY;
+    private long lastShakeFrameNanos = 0L;
+
+    private void finishShake() {
+        shakeThrowing = false;
+        ballState = STATE_NORMAL;
+        edgeSide = 0;
+        applyBallAlpha();
+        saveBallPositionRel();
+        scheduleAutoHideIfNeeded();
+        refreshShakeSensor();
+    }
+
+    /** 弹力球帧：阶段0 重力抛物线+边缘弹性碰撞（每次撞墙震动）；阶段1 收敛到目标回摆停住。 */
+    private void shakeFlingStep(long frameTimeNanos, int token) {
+        if (!shakeThrowing || token != shakeMotionToken || !ballAttached) return;
+        if (lastShakeFrameNanos == 0L) {
+            lastShakeFrameNanos = frameTimeNanos;
+            choreographer.postFrameCallback(t -> shakeFlingStep(t, token));
+            return;
+        }
+        float dt = (frameTimeNanos - lastShakeFrameNanos) / 1_000_000_000f;
+        lastShakeFrameNanos = frameTimeNanos;
+        dt = Math.max(0.001f, Math.min(dt, 0.032f));
+
+        boolean summon = Prefs.getShakeMode(this) == Prefs.SHAKE_MODE_SUMMON;
+        // 自由弹满 2 秒 → 进入收敛阶段（仅召唤模式）
+        if (summon && shakePhase == 0
+                && System.currentTimeMillis() - shakePhaseStartMs >= Prefs.getShakeSettleMs(this)) {
+            shakePhase = 1;
+        }
+
+        float minX = 0f, maxX = screenW - ballSizePx;
+        float minY = topGuardPx(), maxY = screenH - ballSizePx;
+
+        if (shakePhase == 0) {
+            final float gravity = dp(1600);
+            final float elasticity = Prefs.shakeElasticityFactor(this);
+            shakeVelY += gravity * dt;
+            float air = (float) Math.pow(0.992f, dt / 0.016f);
+            shakeVelX *= air; shakeVelY *= air;
+            curBallX += shakeVelX * dt;
+            curBallY += shakeVelY * dt;
+            boolean hit = false;
+            if (curBallX < minX) { curBallX = minX; if (shakeVelX < 0) { shakeVelX = -shakeVelX * elasticity; hit = true; } }
+            else if (curBallX > maxX) { curBallX = maxX; if (shakeVelX > 0) { shakeVelX = -shakeVelX * elasticity; hit = true; } }
+            if (curBallY < minY) { curBallY = minY; if (shakeVelY < 0) { shakeVelY = -shakeVelY * elasticity; hit = true; } }
+            else if (curBallY > maxY) {
+                curBallY = maxY;
+                if (shakeVelY > 0) { shakeVelY = -shakeVelY * elasticity; shakeVelX *= 0.92f; hit = true; }
+                if (Math.abs(shakeVelY) < dp(60)) { shakeVelY = 0f; }
+            }
+            if (hit) {
+                long now = System.currentTimeMillis();
+                if (now - lastShakeEdgeVibrateMs > 70) {
+                    lastShakeEdgeVibrateMs = now;
+                    vibrateSnap();
+                }
+            }
+        } else {
+            // 收敛阶段：弹簧把球拉向目标点，欠阻尼回摆几下后停住
+            final float k = 120f;
+            final float c = 12f;
+            shakeVelX += (-k * (curBallX - shakeGoalX) - c * shakeVelX) * dt;
+            shakeVelY += (-k * (curBallY - shakeGoalY) - c * shakeVelY) * dt;
+            curBallX += shakeVelX * dt;
+            curBallY += shakeVelY * dt;
+            // 收敛阶段也别飞出屏
+            curBallX = Math.max(minX, Math.min(curBallX, maxX));
+            curBallY = Math.max(minY, Math.min(curBallY, maxY));
+        }
+        updateBallWindow();
+
+        if (shakePhase == 1) {
+            float d = (float) Math.hypot(curBallX - shakeGoalX, curBallY - shakeGoalY);
+            if (d < dp(2) && Math.abs(shakeVelX) < dp(30) && Math.abs(shakeVelY) < dp(30)) {
+                curBallX = shakeGoalX; curBallY = shakeGoalY;
+                updateBallWindow();
+                finishShake();
+                return;
+            }
+        } else if (!summon) {
+            // 纯乱弹模式：弹到贴底且几乎停住就结束
+            boolean atBottom = curBallY >= maxY - 1f;
+            if (atBottom && Math.abs(shakeVelY) < dp(30) && Math.abs(shakeVelX) < dp(30)) {
+                finishShake();
+                return;
+            }
+        }
+        choreographer.postFrameCallback(t -> shakeFlingStep(t, token));
+    }
+
+    private void cancelShake() {
+        shakeMotionToken++;
+        shakeThrowing = false;
+    }
+
+    /** 传感器回调切回主线程执行（SensorEventListener 默认在传感器线程）。 */
+    private void runOnUiThreadForShake(Runnable r) {
+        new Handler(Looper.getMainLooper()).post(r);
+    }
+
+    /** 纯姿态翻转换边：屏幕朝上(Z>+5) → 背面朝天(Z<-5) 触发一次；翻回朝上才解锁。
+     *  不依赖冲击次数/灵敏度，下扣快慢都触发；左右翻转(Z≈0)与敲击/放桌面(姿态未翻)均不触发。 */
+    private static final int FACE_DOWN_FRAMES = 3;    // 连续 N 帧背面朝天才确认（滤冲击瞬时干扰）
+    private int faceDownFrameCount = 0;
+
+    private void detectFaceDownFlip(float az) {
+        long now = System.currentTimeMillis();
+
+        // 平滑基线代表当前姿态（约 0.1s 时间常数，快慢下扣都能跟上）
+        backGzBase = backGzBase * 0.85f + az * 0.15f;
+
+        if (backGzBase > 5f) {
+            // 屏幕朝上（或接近水平朝上）→ 解锁
+            faceDownLocked = false;
+            faceDownFrameCount = 0;
+            return;
+        }
+
+        if (backGzBase < -5f) {
+            // 背面朝天：连续若干帧确认，避免冲击瞬时把读数打负造成假阳性
+            faceDownFrameCount++;
+            if (!faceDownLocked && faceDownFrameCount >= FACE_DOWN_FRAMES) {
+                faceDownLocked = true;
+                if (now - lastBackSwapMs < 1200) return; // 换边后冷却
+                lastBackSwapMs = now;
+                runOnUiThreadForShake(this::swapBallToOtherSide);
+            }
+        } else {
+            // Z 在 -5~+5 之间（手机竖起/横放）→ 不算翻转，清零计数
+            faceDownFrameCount = 0;
+        }
+    }
+
+    /** 球换到对侧镜像位置（同一高度，x 镜像到对侧边缘内侧）。隐藏态先恢复可见。 */
+    private void swapBallToOtherSide() {
+        if (!Prefs.isEnabled(this) || !Settings.canDrawOverlays(this)) return;
+        // 记录换边前的实际位置（隐藏态时 curX/curY 仍是最后位置）
+        boolean wasLeft = curBallX < screenW / 2f;
+        float keepY = Math.max(topGuardPx(), Math.min(curBallY, screenH - ballSizePx));
+        if (ballState != STATE_NORMAL) showBall(true); // 从半隐藏/召回点恢复
+        // 对侧边缘内侧，同高度
+        float targetX = wasLeft
+                ? screenW - ballSizePx - dp(12)
+                : dp(12);
+        animateBallTo(targetX, keepY, SNAP_DURATION_MS, true);
+        vibrateSnap();
+    }
+
     private void applyRecallStyle(RecallDotView v) {
         if (v == null) return;
         int idx = Prefs.getRecallColorIndex(this);
@@ -1299,6 +1639,7 @@ public class FloatBallService extends Service
     private void snapToEdge(int side) {
         edgeSide = side;
         ballState = STATE_EDGE;
+        refreshShakeSensor();
         float targetX;
         if (side < 0) {
             targetX = -ballSizePx * (1f - EDGE_VISIBLE_FRACTION);
@@ -1318,6 +1659,7 @@ public class FloatBallService extends Service
 
     private void hideBallToRecall() {
         ballState = STATE_HIDDEN;
+        refreshShakeSensor();
         // 记住当前位置以便召回（相对比例）
         saveBallPositionRel();
         forceRemoveMenu();

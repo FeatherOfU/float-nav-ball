@@ -59,6 +59,7 @@ public class MainActivity extends AppCompatActivity {
         setupSwitch();
         setupButtons();
         setupAppearanceEntry();
+        setupShakeEntry();
         setupBackup();
         setupAboutEntry();
         setupPanelApps();
@@ -202,6 +203,12 @@ public class MainActivity extends AppCompatActivity {
                 binding.aboutDot.setVisibility(View.VISIBLE);
             }
         });
+    }
+
+    /** 实验室入口。 */
+    private void setupShakeEntry() {
+        binding.cardLab.setOnClickListener(v ->
+                startActivity(new Intent(this, LabActivity.class)));
     }
 
     /** 数据备份：导出配置+图片到 zip；从 zip 导入并覆盖。 */

@@ -188,4 +188,41 @@
     <string name="backup_fail">操作失败：%1$s</string>
     <string name="backup_invalid">文件格式不正确</string>
     <string name="backup_pick">选择备份文件（.zip）</string>
+
+    <!-- 甩动召唤球设置 -->
+    <string name="shake_title">甩动召唤球</string>
+    <string name="shake_desc">晃动手机，让球飞过来</string>
+    <string name="shake_enable">启用甩动</string>
+    <string name="shake_enable_summary">关闭后不监听传感器，不耗电</string>
+    <string name="shake_states">生效状态</string>
+    <string name="shake_state_normal">常态（球可见时也能甩着玩）</string>
+    <string name="shake_state_edge">半隐藏（球在屏幕边缘）</string>
+    <string name="shake_state_recall">召回点（球隐藏到底部）</string>
+    <string name="shake_states_hint">可同时开启多个；只在勾选的状态下监听传感器</string>
+    <string name="shake_mode">球体运动模式</string>
+    <string name="shake_mode_summon">召唤回固定位置</string>
+    <string name="shake_mode_direction">朝甩动方向弹跳</string>
+    <string name="shake_sensitivity">灵敏度</string>
+    <string name="shake_sensitivity_hint">越高越轻甩即触发，但误触也更多</string>
+    <string name="shake_tip">球会像弹力球一样在屏幕边缘来回弹跳，每次撞墙震动</string>
+    <string name="shake_elasticity">弹性（反弹力度）</string>
+    <string name="shake_elasticity_hint">越高越弹、来回弹的次数越多；越低越沉</string>
+    <string name="shake_target_title">召唤目标位置</string>
+    <string name="shake_target_hint">点击屏幕预览选点：召唤模式下，球弹跳约 1.5 秒后会跳到这个位置</string>
+    <string name="shake_calibration">方向校准（甩着不对方向时再调）</string>
+    <string name="shake_flip_x">左右反转</string>
+    <string name="shake_flip_y">上下反转</string>
+    <string name="shake_settle">弹跳时长（召唤模式）</string>
+    <string name="shake_settle_hint">甩出后先弹多久，再跳到目标位置；单位秒</string>
+    <string name="double_tap_back">翻转换边</string>
+    <string name="double_tap_back_summary">换手后把手机往下扣一下（背朝天），球换到对侧同高度（需常驻监听传感器）</string>
+
+    <!-- 实验室 -->
+    <string name="lab_title">实验室</string>
+    <string name="lab_desc">实验性功能，可能随版本调整或新增</string>
+    <string name="lab_shake">甩动召唤球</string>
+    <string name="lab_shake_desc">甩动手机，让球弹跳到指定位置</string>
+    <string name="lab_backtap">翻转换边</string>
+    <string name="lab_backtap_desc">把手机往下扣一下，球换到对侧同高度</string>
+    <string name="back_tap_tips">用法：换手握持后，把手机往下扣一下、让背面朝天，球会平滑移到对侧边缘的相同高度。\n\n需要把手机翻回来、屏幕朝上，才能进行下一次换边。\n\n注意：此功能需常驻监听传感器，开启后会略微增加耗电。</string>
 </resources>
