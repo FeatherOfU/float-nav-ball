@@ -827,6 +827,9 @@ public class FloatBallService extends Service
                             fireGesture(dx, dy);
                             cancelGesture(); // 收起摇杆、窗口复原
                             gestureMode = false;
+                            // ACTION_DOWN 取消过回睡；摇杆松手后也要重新排程，
+                            // 否则球停在底部时不会自动变召回点（手势模式主推路径）
+                            scheduleAutoHideIfNeeded();
                             return true;
                         }
                         // 蓄力未完成就松手：取消蓄力，当作普通点击/拖拽
@@ -835,12 +838,15 @@ public class FloatBallService extends Service
                         boolean wasDragging = dragging;
                         dragging = false;
                         if (longPressShown) {
-                            // 已打开主界面
+                            // 长按打开主界面后松手
                         } else if (!wasDragging) {
                             handleBallTap();
                         } else {
                             handleBallDrop();
                         }
+                        // 统一兜底：ACTION_DOWN 取消过回睡，任何松手都重新评估；
+                        // 球停在底部且无后续交互时，2s 后自动变召回点。
+                        scheduleAutoHideIfNeeded();
                         gestureMode = false;
                         return true;
                     }
