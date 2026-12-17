@@ -1,14 +1,19 @@
 package top.saymzx.floatnavball.view;
 
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.util.AttributeSet;
 import android.view.View;
 
+import top.saymzx.floatnavball.ImageLoader;
+import top.saymzx.floatnavball.Prefs;
+
 /**
- * 悬浮球本体：极简扁平风格。
- * 单一纯色扁平圆 + 细描边 + 简洁图标，无渐变 / 无高光 / 无阴影。
+ * 悬浮球本体：纯色 或 自定义背景图（中心裁切）。
  * 手势模式额外支持：长按进度弧、虚拟摇杆底盘（固定）+ 摇杆头（随手指偏移）。
  */
 public class NavBallView extends View {
@@ -17,29 +22,23 @@ public class NavBallView extends View {
     private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint iconPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint arcPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint imagePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint maskPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
-    // 扁平低存在感配色：中性石墨灰
     private int fillColor = 0xFF4B4F56;
     private int iconColor = 0xFFE8EAED;
-    private int borderColor = 0x30FFFFFF;
+    private int mode = Prefs.MODE_SOLID;
+    private String imagePath;
+    private int maskPercent = 0;      // 遮罩深浅 0-70
+    private boolean maskBlack = false; // 遮罩颜色：false=白，true=黑
 
-    // 长按蓄力进度 0..1（>0 时画进度弧）
     private float holdProgress = 0f;
-    // 摇杆态：底盘半径占比（相对视图半宽）；摇杆头偏移（px）
     private boolean gestureArmed = false;
     private float knobDx = 0f, knobDy = 0f;
-    // 底盘半径占视图半宽的比例。窗口扩大 3× 后，底盘应恢复成原球大小 → 半径占 1/3
     private float baseRadiusRatio = 1f / 3f;
 
-    public NavBallView(Context context) {
-        super(context);
-        init();
-    }
-
-    public NavBallView(Context context, AttributeSet attrs) {
-        super(context, attrs);
-        init();
-    }
+    public NavBallView(Context context) { super(context); init(); }
+    public NavBallView(Context context, AttributeSet attrs) { super(context, attrs); init(); }
 
     private void init() {
         fillPaint.setStyle(Paint.Style.FILL);
@@ -51,14 +50,30 @@ public class NavBallView extends View {
         arcPaint.setColor(0xFFE8EAED);
     }
 
-    /** 自定义球体配色（扁平纯色）。 */
     public void setBallColors(int fill, int icon) {
         this.fillColor = fill;
         this.iconColor = icon;
         invalidate();
     }
 
-    /** 长按蓄力进度 0..1。 */
+    /** 外观模式：纯色 / 自定义图片。 */
+    public void setMode(int mode) {
+        this.mode = mode;
+        invalidate();
+    }
+
+    public void setImagePath(String path) {
+        this.imagePath = path;
+        invalidate();
+    }
+
+    /** 背景图遮罩：深浅 0-90 + 颜色（黑/白）。 */
+    public void setImageMask(int mask, boolean black) {
+        this.maskPercent = Math.max(0, Math.min(70, mask));
+        this.maskBlack = black;
+        invalidate();
+    }
+
     public void setHoldProgress(float p) {
         float v = Math.max(0f, Math.min(1f, p));
         if (v == holdProgress) return;
@@ -66,13 +81,6 @@ public class NavBallView extends View {
         invalidate();
     }
 
-    /**
-     * 设置摇杆态。
-     * @param armed 是否进入手势摇杆态
-     * @param dx 摇杆头相对中心的 x 偏移(px)
-     * @param dy 摇杆头相对中心的 y 偏移(px)
-     * @param maxKnob 摇杆头最大偏移半径(px)，用于限制
-     */
     public void setGestureState(boolean armed, float dx, float dy, float maxKnob) {
         if (armed) {
             float len = (float) Math.hypot(dx, dy);
@@ -90,12 +98,9 @@ public class NavBallView extends View {
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
-        float w = getWidth();
-        float h = getHeight();
+        float w = getWidth(), h = getHeight();
         if (w <= 0 || h <= 0) return;
-
-        float cx = w / 2f;
-        float cy = h / 2f;
+        float cx = w / 2f, cy = h / 2f;
 
         if (gestureArmed) {
             drawJoystick(canvas, cx, cy);
@@ -103,53 +108,75 @@ public class NavBallView extends View {
         }
 
         float baseR = Math.min(w, h) / 2f;
-        float margin = baseR * 0.06f;
-        float r = baseR - margin;
+        float r = baseR - baseR * 0.06f;
         if (r <= 0) return;
 
-        fillPaint.setColor(fillColor);
-        canvas.drawCircle(cx, cy, r, fillPaint);
+        boolean imageOk = false;
+        if (mode == Prefs.MODE_IMAGE) {
+            Bitmap bmp = ImageLoader.get(imagePath);
+            if (bmp != null) {
+                imageOk = drawImage(canvas, bmp, cx, cy, r);
+            }
+        }
+        if (!imageOk) {
+            fillPaint.setColor(fillColor);
+            canvas.drawCircle(cx, cy, r, fillPaint);
+        }
 
-        borderPaint.setColor(borderColor);
-        borderPaint.setStrokeWidth(dp(1f));
-        canvas.drawCircle(cx, cy, r - dp(0.5f), borderPaint);
-
-        // 长按进度弧：沿球边缘顺时针增长
+        // 进度弧
         if (holdProgress > 0f) {
             float arcR = r - dp(0.5f);
             arcPaint.setStrokeWidth(dp(3f));
-            arcPaint.setColor(iconColor);
-            float sweep = 360f * holdProgress;
+            arcPaint.setColor(currentIconColor());
             android.graphics.RectF oval = new android.graphics.RectF(
                     cx - arcR, cy - arcR, cx + arcR, cy + arcR);
-            canvas.drawArc(oval, -90f, sweep, false, arcPaint);
+            canvas.drawArc(oval, -90f, 360f * holdProgress, false, arcPaint);
         }
-
         drawIcon(canvas, cx, cy, r);
     }
 
-    /** 摇杆：底盘固定在中点（原球位置），摇杆头随手指偏移。 */
     private void drawJoystick(Canvas canvas, float cx, float cy) {
         float viewHalf = Math.min(getWidth(), getHeight()) / 2f;
-        float baseR = viewHalf * baseRadiusRatio;   // 底盘 = 原球大小
-        float knobR = baseR * 0.62f;                // 摇杆头略小于底盘
+        float baseR = viewHalf * baseRadiusRatio;
+        float knobR = baseR * 0.62f;
 
-        // 底盘：半透明细环，标示"可滑动范围"，原地不动
         borderPaint.setColor(0x55FFFFFF);
         borderPaint.setStrokeWidth(dp(1.5f));
         canvas.drawCircle(cx, cy, baseR, borderPaint);
 
-        // 摇杆头：跟随手指偏移
-        float kx = cx + knobDx;
-        float ky = cy + knobDy;
-        fillPaint.setColor(fillColor);
-        canvas.drawCircle(kx, ky, knobR, fillPaint);
-
+        float kx = cx + knobDx, ky = cy + knobDy;
+        boolean imageOk = false;
+        if (mode == Prefs.MODE_IMAGE) {
+            Bitmap bmp = ImageLoader.get(imagePath);
+            if (bmp != null) {
+                imageOk = drawImage(canvas, bmp, kx, ky, knobR);
+            }
+        }
+        if (!imageOk) {
+            fillPaint.setColor(fillColor);
+            canvas.drawCircle(kx, ky, knobR, fillPaint);
+        }
         arcPaint.setStrokeWidth(dp(1f));
         arcPaint.setColor(0x55FFFFFF);
         canvas.drawCircle(kx, ky, knobR, arcPaint);
-
         drawIcon(canvas, kx, ky, knobR);
+    }
+
+    /** 画中心裁切的背景图 + 遮罩；返回是否成功绘制。 */
+    private boolean drawImage(Canvas canvas, Bitmap bmp, float cx, float cy, float r) {
+        imagePaint.setShader(CropShader.forCircle(bmp, cx, cy, r));
+        canvas.drawCircle(cx, cy, r, imagePaint);
+        if (maskPercent > 0) {
+            canvas.save();
+            Path clip = new Path();
+            clip.addCircle(cx, cy, r, Path.Direction.CW);
+            canvas.clipPath(clip);
+            maskPaint.setColor(maskBlack ? Color.BLACK : Color.WHITE);
+            maskPaint.setAlpha((int) (maskPercent * 2.55f));
+            canvas.drawCircle(cx, cy, r, maskPaint);
+            canvas.restore();
+        }
+        return true;
     }
 
     private void drawIcon(Canvas canvas, float cx, float cy, float r) {
@@ -160,13 +187,21 @@ public class NavBallView extends View {
         float left = cx - lineW / 2f;
         float right = left + lineW;
 
-        iconPaint.setColor(iconColor);
+        iconPaint.setColor(currentIconColor());
         float t0 = cy - gap - lineH / 2f;
         canvas.drawRoundRect(left, t0, right, t0 + lineH, radius, radius, iconPaint);
         float t1 = cy - lineH / 2f;
         canvas.drawRoundRect(left, t1, right, t1 + lineH, radius, radius, iconPaint);
         float t2 = cy + gap - lineH / 2f;
         canvas.drawRoundRect(left, t2, right, t2 + lineH, radius, radius, iconPaint);
+    }
+
+    /** 图片模式下按遮罩颜色选图标色（黑遮罩→浅图标，白遮罩→深图标）；纯色模式沿用黑白灰对比色。 */
+    private int currentIconColor() {
+        if (mode == Prefs.MODE_IMAGE) {
+            return maskBlack ? 0xFFF2F3F5 : 0xFF202225;
+        }
+        return iconColor;
     }
 
     private float dp(float v) {

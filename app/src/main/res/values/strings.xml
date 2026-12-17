@@ -85,7 +85,6 @@
     <string name="act_lock_screen">锁屏</string>
     <string name="act_power_dialog">电源菜单</string>
     <string name="act_screenshot">截屏</string>
-    <string name="act_split_screen">分屏切换</string>
     <string name="act_a11y_settings">无障碍设置</string>
     <string name="act_a11y_button_settings">无障碍按钮设置</string>
     <string name="act_open_menu">打开球菜单</string>
@@ -123,6 +122,30 @@
     <string name="vol_ring">铃音</string>
     <string name="vol_alarm">闹钟</string>
     <string name="vol_notification">通知</string>
+
+    <!-- 外观设置 -->
+    <string name="appearance_title">外观</string>
+    <string name="appearance_entry">外观设置</string>
+    <string name="appearance_hint">选择纯色或自定义背景图。自定义图来自相册，中心裁切填满；选图后黑白灰对该组件不生效。</string>
+    <string name="tab_solid">纯色</string>
+    <string name="tab_image">自定义背景</string>
+    <string name="appearance_global">全局预设</string>
+    <string name="appearance_global_hint">一键把四个组件设为同一颜色（并切回纯色）</string>
+    <string name="comp_ball">悬浮球</string>
+    <string name="comp_menu">球菜单</string>
+    <string name="comp_panel">侧面板</string>
+    <string name="comp_recall">召回点</string>
+    <string name="appearance_alpha">透明度</string>
+    <string name="appearance_color">颜色</string>
+    <string name="appearance_choose_image">选择背景图</string>
+    <string name="appearance_clear_image">移除背景图</string>
+    <string name="appearance_no_image">未设置背景图</string>
+    <string name="appearance_has_image">已设置背景图（当前生效）</string>
+    <string name="appearance_mask_color">遮罩颜色</string>
+    <string name="mask_white">白</string>
+    <string name="mask_black">黑</string>
+    <string name="appearance_mask">遮罩深浅（0–70%）</string>
+    <string name="appearance_image_note">图片从相册选取，会复制到应用内保存，中心裁切填满组件。</string>
 
     <!-- 提示 -->
     <string name="torch_unavailable">手电筒不可用或未授权相机权限</string>

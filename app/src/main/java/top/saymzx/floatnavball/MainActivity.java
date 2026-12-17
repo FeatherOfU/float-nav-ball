@@ -21,6 +21,8 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 
+import com.google.android.material.slider.Slider;
+
 import top.saymzx.floatnavball.databinding.ActivityMainBinding;
 
 /**
@@ -44,11 +46,11 @@ public class MainActivity extends AppCompatActivity {
         setupRecallControls();
         setupSwitch();
         setupButtons();
+        setupAppearanceEntry();
         setupPanelApps();
-        setupPanelStyle();
         setupPanelSize();
-        setupMenuStyle();
-        setupBallColor();
+        setupMenuAlpha();
+        setupPanelAlpha();
         setupEdgeBehavior();
         setupFolding();
         setupNavEntries();
@@ -121,30 +123,18 @@ public class MainActivity extends AppCompatActivity {
         binding.sliderRecallSize.setStepSize(1f);
         binding.sliderRecallSize.setValue(Prefs.getRecallSizeDp(this));
         binding.sliderRecallSize.addOnChangeListener((s, v, fromUser) -> {
-            if (fromUser) Prefs.setRecallSizeDp(this, v);
+            if (fromUser) { Prefs.setRecallSizeDp(this, v); refreshPreview("recall"); }
         });
+        bindPreview(binding.sliderRecallSize, "recall");
 
         binding.sliderRecallAlpha.setValueFrom(Prefs.MIN_RECALL_ALPHA * 100f);
         binding.sliderRecallAlpha.setValueTo(Prefs.MAX_RECALL_ALPHA * 100f);
         binding.sliderRecallAlpha.setStepSize(1f);
         binding.sliderRecallAlpha.setValue(Prefs.getRecallAlpha(this) * 100f);
         binding.sliderRecallAlpha.addOnChangeListener((s, v, fromUser) -> {
-            if (fromUser) Prefs.setRecallAlpha(this, v / 100f);
+            if (fromUser) { Prefs.setRecallAlpha(this, v / 100f); refreshPreview("recall"); }
         });
-
-        binding.btnColorBlack.setOnClickListener(v -> {
-            Prefs.setRecallColorIndex(this, Prefs.COLOR_BLACK);
-            refreshColorButtons();
-        });
-        binding.btnColorWhite.setOnClickListener(v -> {
-            Prefs.setRecallColorIndex(this, Prefs.COLOR_WHITE);
-            refreshColorButtons();
-        });
-        binding.btnColorGray.setOnClickListener(v -> {
-            Prefs.setRecallColorIndex(this, Prefs.COLOR_GRAY);
-            refreshColorButtons();
-        });
-        refreshColorButtons();
+        bindPreview(binding.sliderRecallAlpha, "recall");
     }
 
     private void setupPanelApps() {
@@ -178,96 +168,52 @@ public class MainActivity extends AppCompatActivity {
                 .show();
     }
 
-    private void setupPanelStyle() {
-        binding.sliderPanelAlpha.setValueFrom(Math.round(Prefs.MIN_PANEL_ALPHA * 100f));
-        binding.sliderPanelAlpha.setValueTo(Math.round(Prefs.MAX_PANEL_ALPHA * 100f));
-        binding.sliderPanelAlpha.setStepSize(1f); // 与其它滑条统一显示刻度点
-        binding.sliderPanelAlpha.setValue(Math.round(Prefs.getPanelAlpha(this) * 100f));
-        binding.sliderPanelAlpha.addOnChangeListener((s, v, fromUser) -> {
-            if (fromUser) Prefs.setPanelAlpha(this, v / 100f);
-        });
-        binding.btnPanelColorBlack.setOnClickListener(v -> {
-            Prefs.setPanelColorIndex(this, Prefs.COLOR_BLACK);
-            refreshPanelColorButtons();
-        });
-        binding.btnPanelColorWhite.setOnClickListener(v -> {
-            Prefs.setPanelColorIndex(this, Prefs.COLOR_WHITE);
-            refreshPanelColorButtons();
-        });
-        binding.btnPanelColorGray.setOnClickListener(v -> {
-            Prefs.setPanelColorIndex(this, Prefs.COLOR_GRAY);
-            refreshPanelColorButtons();
-        });
-        refreshPanelColorButtons();
+    /** 外观入口：跳转独立外观页；主页球体预览随外观设置实时更新。 */
+    private void setupAppearanceEntry() {
+        binding.btnAppearance.setOnClickListener(v ->
+                startActivity(new Intent(this, AppearanceActivity.class)));
+        refreshBallPreview();
     }
 
-    private void refreshPanelColorButtons() {
-        int idx = Prefs.getPanelColorIndex(this);
-        binding.btnPanelColorBlack.setAlpha(idx == Prefs.COLOR_BLACK ? 1f : 0.4f);
-        binding.btnPanelColorWhite.setAlpha(idx == Prefs.COLOR_WHITE ? 1f : 0.4f);
-        binding.btnPanelColorGray.setAlpha(idx == Prefs.COLOR_GRAY ? 1f : 0.4f);
+    /** 拖滑条时让对应元素在屏幕上淡入预览（非触摸悬浮窗），松手淡出。 */
+    private void bindPreview(Slider slider, String kind) {
+        slider.addOnSliderTouchListener(new Slider.OnSliderTouchListener() {
+            @Override public void onStartTrackingTouch(Slider s) { showPreview(kind); }
+            @Override public void onStopTrackingTouch(Slider s) { hidePreview(); }
+        });
     }
 
-    private void setupBallColor() {
-        binding.btnBallColorBlack.setOnClickListener(v -> {
-            Prefs.setBallColorIndex(this, Prefs.COLOR_BLACK);
-            refreshBallColor();
-        });
-        binding.btnBallColorWhite.setOnClickListener(v -> {
-            Prefs.setBallColorIndex(this, Prefs.COLOR_WHITE);
-            refreshBallColor();
-        });
-        binding.btnBallColorGray.setOnClickListener(v -> {
-            Prefs.setBallColorIndex(this, Prefs.COLOR_GRAY);
-            refreshBallColor();
-        });
-        refreshBallColor();
+    private void showPreview(String kind) {
+        if (!Prefs.isEnabled(this)) return;
+        Intent i = new Intent(this, FloatBallService.class);
+        i.setAction(FloatBallService.ACTION_PREVIEW_SHOW);
+        i.putExtra(FloatBallService.EXTRA_PREVIEW_KIND, kind);
+        ContextCompat.startForegroundService(this, i);
     }
 
-    private void refreshBallColor() {
+    private void hidePreview() {
+        Intent i = new Intent(this, FloatBallService.class);
+        i.setAction(FloatBallService.ACTION_PREVIEW_HIDE);
+        ContextCompat.startForegroundService(this, i);
+    }
+
+    /** 拖滑条值变化时，显式让服务重绘预览元素。 */
+    private void refreshPreview(String kind) {
+        if (!Prefs.isEnabled(this)) return;
+        Intent i = new Intent(this, FloatBallService.class);
+        i.setAction(FloatBallService.ACTION_PREVIEW_REFRESH);
+        i.putExtra(FloatBallService.EXTRA_PREVIEW_KIND, kind);
+        ContextCompat.startForegroundService(this, i);
+    }
+
+    private void refreshBallPreview() {
         int idx = Prefs.getBallColorIndex(this);
-        binding.btnBallColorBlack.setAlpha(idx == Prefs.COLOR_BLACK ? 1f : 0.4f);
-        binding.btnBallColorWhite.setAlpha(idx == Prefs.COLOR_WHITE ? 1f : 0.4f);
-        binding.btnBallColorGray.setAlpha(idx == Prefs.COLOR_GRAY ? 1f : 0.4f);
         int[] colors = Prefs.ballColors(idx);
         binding.ballPreview.setBallColors(colors[0], colors[1]);
-    }
-
-    private void setupMenuStyle() {
-        binding.sliderMenuAlpha.setValueFrom(Prefs.MIN_MENU_ALPHA * 100f);
-        binding.sliderMenuAlpha.setValueTo(Prefs.MAX_MENU_ALPHA * 100f);
-        binding.sliderMenuAlpha.setStepSize(1f);
-        binding.sliderMenuAlpha.setValue(Prefs.getMenuAlpha(this) * 100f);
-        binding.sliderMenuAlpha.addOnChangeListener((s, v, fromUser) -> {
-            if (fromUser) Prefs.setMenuAlpha(this, v / 100f);
-        });
-        binding.btnMenuColorBlack.setOnClickListener(v -> {
-            Prefs.setMenuColorIndex(this, Prefs.COLOR_BLACK);
-            refreshMenuColorButtons();
-        });
-        binding.btnMenuColorWhite.setOnClickListener(v -> {
-            Prefs.setMenuColorIndex(this, Prefs.COLOR_WHITE);
-            refreshMenuColorButtons();
-        });
-        binding.btnMenuColorGray.setOnClickListener(v -> {
-            Prefs.setMenuColorIndex(this, Prefs.COLOR_GRAY);
-            refreshMenuColorButtons();
-        });
-        refreshMenuColorButtons();
-    }
-
-    private void refreshMenuColorButtons() {
-        int idx = Prefs.getMenuColorIndex(this);
-        binding.btnMenuColorBlack.setAlpha(idx == Prefs.COLOR_BLACK ? 1f : 0.4f);
-        binding.btnMenuColorWhite.setAlpha(idx == Prefs.COLOR_WHITE ? 1f : 0.4f);
-        binding.btnMenuColorGray.setAlpha(idx == Prefs.COLOR_GRAY ? 1f : 0.4f);
-    }
-
-    private void refreshColorButtons() {
-        int idx = Prefs.getRecallColorIndex(this);
-        binding.btnColorBlack.setAlpha(idx == Prefs.COLOR_BLACK ? 1f : 0.4f);
-        binding.btnColorWhite.setAlpha(idx == Prefs.COLOR_WHITE ? 1f : 0.4f);
-        binding.btnColorGray.setAlpha(idx == Prefs.COLOR_GRAY ? 1f : 0.4f);
+        binding.ballPreview.setMode(Prefs.getBallMode(this));
+        binding.ballPreview.setImagePath(Prefs.getBallImage(this));
+        binding.ballPreview.setImageMask(Prefs.getMask(this, Prefs.KEY_MASK_BALL),
+                Prefs.getMaskColor(this, Prefs.KEY_MASK_COLOR_BALL) == Prefs.MASK_BLACK);
     }
 
     private void setupEdgeBehavior() {
@@ -305,16 +251,18 @@ public class MainActivity extends AppCompatActivity {
         binding.sliderPanelWidth.setStepSize(1f);
         binding.sliderPanelWidth.setValue(Math.round(Prefs.getPanelWidthDp(this)));
         binding.sliderPanelWidth.addOnChangeListener((s, v, fromUser) -> {
-            if (fromUser) Prefs.setPanelWidthDp(this, v);
+            if (fromUser) { Prefs.setPanelWidthDp(this, v); refreshPreview("panel"); }
         });
+        bindPreview(binding.sliderPanelWidth, "panel");
 
         binding.sliderPanelHeight.setValueFrom(Math.round(Prefs.MIN_PANEL_HEIGHT_PCT * 100f));
         binding.sliderPanelHeight.setValueTo(Math.round(Prefs.MAX_PANEL_HEIGHT_PCT * 100f));
         binding.sliderPanelHeight.setStepSize(1f);
         binding.sliderPanelHeight.setValue(Math.round(Prefs.getPanelHeightPct(this) * 100f));
         binding.sliderPanelHeight.addOnChangeListener((s, v, fromUser) -> {
-            if (fromUser) Prefs.setPanelHeightPct(this, v / 100f);
+            if (fromUser) { Prefs.setPanelHeightPct(this, v / 100f); refreshPreview("panel"); }
         });
+        bindPreview(binding.sliderPanelHeight, "panel");
     }
 
     private void setupSliders() {
@@ -323,16 +271,42 @@ public class MainActivity extends AppCompatActivity {
         binding.sliderSize.setStepSize(1f);
         binding.sliderSize.setValue(Prefs.getSizeDp(this));
         binding.sliderSize.addOnChangeListener((slider, value, fromUser) -> {
-            if (fromUser) Prefs.setSizeDp(this, value);
+            if (fromUser) { Prefs.setSizeDp(this, value); refreshPreview("ball"); }
         });
+        bindPreview(binding.sliderSize, "ball");
 
         binding.sliderAlpha.setValueFrom(Prefs.MIN_ALPHA * 100f);
         binding.sliderAlpha.setValueTo(Prefs.MAX_ALPHA * 100f);
         binding.sliderAlpha.setStepSize(1f);
         binding.sliderAlpha.setValue(Prefs.getAlpha(this) * 100f);
         binding.sliderAlpha.addOnChangeListener((slider, value, fromUser) -> {
-            if (fromUser) Prefs.setAlpha(this, value / 100f);
+            if (fromUser) { Prefs.setAlpha(this, value / 100f); refreshPreview("ball"); }
         });
+        bindPreview(binding.sliderAlpha, "ball");
+    }
+
+    /** 菜单透明度（归位到导航卡，只接滑条；颜色由外观页管）。 */
+    private void setupMenuAlpha() {
+        binding.sliderMenuAlpha.setValueFrom(Math.round(Prefs.MIN_MENU_ALPHA * 100f));
+        binding.sliderMenuAlpha.setValueTo(Math.round(Prefs.MAX_MENU_ALPHA * 100f));
+        binding.sliderMenuAlpha.setStepSize(1f);
+        binding.sliderMenuAlpha.setValue(Math.round(Prefs.getMenuAlpha(this) * 100f));
+        binding.sliderMenuAlpha.addOnChangeListener((s, v, fromUser) -> {
+            if (fromUser) { Prefs.setMenuAlpha(this, v / 100f); refreshPreview("menu"); }
+        });
+        bindPreview(binding.sliderMenuAlpha, "menu");
+    }
+
+    /** 面板透明度（归位到面板卡，只接滑条；颜色由外观页管）。 */
+    private void setupPanelAlpha() {
+        binding.sliderPanelAlpha.setValueFrom(Math.round(Prefs.MIN_PANEL_ALPHA * 100f));
+        binding.sliderPanelAlpha.setValueTo(Math.round(Prefs.MAX_PANEL_ALPHA * 100f));
+        binding.sliderPanelAlpha.setStepSize(1f);
+        binding.sliderPanelAlpha.setValue(Math.round(Prefs.getPanelAlpha(this) * 100f));
+        binding.sliderPanelAlpha.addOnChangeListener((s, v, fromUser) -> {
+            if (fromUser) { Prefs.setPanelAlpha(this, v / 100f); refreshPreview("panel"); }
+        });
+        bindPreview(binding.sliderPanelAlpha, "panel");
     }
 
     private void setupSwitch() {
@@ -391,9 +365,7 @@ public class MainActivity extends AppCompatActivity {
         super.onResume();
         refreshPermissionStatus();
         refreshNavModeButtons();
-        refreshColorButtons();
-        refreshMenuColorButtons();
-        refreshBallColor();
+        refreshBallPreview();
         refreshEdgeButtons();
         // 保险：已启用但服务没在跑（被杀/重装/开机漏启）时，打开应用即复活悬浮球
         if (Prefs.isEnabled(this) && !FloatBallService.isRunning()

@@ -1,5 +1,7 @@
 package top.saymzx.floatnavball;
 
+import top.saymzx.floatnavball.view.ImageBackgroundDrawable;
+
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -95,6 +97,22 @@ public class FloatBallService extends Service
     private static final long SNAP_DURATION_MS = 200L;   // 边缘/顶部吸附动画时长
 
     private WindowManager windowManager;
+    public static final String ACTION_PREVIEW_SHOW = "top.saymzx.floatnavball.PREVIEW_SHOW";
+    public static final String ACTION_PREVIEW_HIDE = "top.saymzx.floatnavball.PREVIEW_HIDE";
+    public static final String ACTION_PREVIEW_REFRESH = "top.saymzx.floatnavball.PREVIEW_REFRESH";
+    public static final String EXTRA_PREVIEW_KIND = "preview_kind";
+
+    // 拖滑条时的真实元素预览：临时把已有元素显示到原位并设为非触摸，松手恢复
+    private boolean previewMode = false;
+    private String previewKind;
+    private int ballStateBeforePreview = -1;       // -1=无快照
+    private final Handler previewHideHandler = new Handler(Looper.getMainLooper());
+    private final Runnable previewHideRunnable = () -> endPreview();
+
+    private WindowManager.LayoutParams menuParams;
+    private WindowManager.LayoutParams panelParams;
+    private FrameLayout.LayoutParams panelStripLp;
+
     private NavBallView ballView;
     private WindowManager.LayoutParams ballParams;
     private boolean ballAttached = false;
@@ -262,6 +280,24 @@ public class FloatBallService extends Service
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         running = true;
+
+        // 设置页滑条拖动时：把真实元素显示到原位（非触摸），松手恢复
+        if (intent != null && ACTION_PREVIEW_SHOW.equals(intent.getAction())) {
+            String kind = intent.getStringExtra(EXTRA_PREVIEW_KIND);
+            if (kind != null) startPreview(kind);
+            return START_STICKY;
+        }
+        if (intent != null && ACTION_PREVIEW_HIDE.equals(intent.getAction())) {
+            previewHideHandler.removeCallbacks(previewHideRunnable);
+            previewHideHandler.postDelayed(previewHideRunnable, 600);
+            return START_STICKY;
+        }
+        if (intent != null && ACTION_PREVIEW_REFRESH.equals(intent.getAction())) {
+            String kind = intent.getStringExtra(EXTRA_PREVIEW_KIND);
+            refreshPreview(kind);
+            return START_STICKY;
+        }
+
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(NOTIF_ID, buildNotification(),
                     android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
@@ -306,6 +342,8 @@ public class FloatBallService extends Service
         if (prefs != null && selfListener != null) {
             prefs.unregisterOnSharedPreferenceChangeListener(selfListener);
         }
+        previewHideHandler.removeCallbacks(previewHideRunnable);
+        if (previewMode) endPreview();
         forceRemoveMenu();
         closeSidePanel(false);
         removeRecallStrip();
@@ -318,6 +356,109 @@ public class FloatBallService extends Service
     @Override
     public IBinder onBind(Intent intent) {
         return null;
+    }
+
+    // ---------------------------------------------------------------- 拖滑条元素预览
+
+    /** 拖动滑条时把真实元素显示到原位；非触摸，不挡设置页滑条。 */
+    private void startPreview(String kind) {
+        if (!Settings.canDrawOverlays(this)) return;
+        previewHideHandler.removeCallbacks(previewHideRunnable);
+
+        if (!previewMode) {
+            previewMode = true;
+            ballStateBeforePreview = ballState; // 快照球的可见状态
+        }
+        previewKind = kind;
+
+        switch (kind) {
+            case "ball":
+                if (ballState != STATE_NORMAL || !ballAttached) showBall(false);
+                setPreviewTouch(ballParams, ballView, true);
+                break;
+            case "menu":
+                if (!menuOpen) openMenu();
+                else setPreviewTouch(menuParams, menuContainer, true);
+                break;
+            case "panel":
+                if (!panelOpen) openSidePanel();
+                else setPreviewTouch(panelParams, panelContainer, true);
+                break;
+            case "recall":
+                showRecallDot();
+                setPreviewTouch(recallParams, recallDotView, true);
+                break;
+        }
+    }
+
+    /** 拖动滑条值变化时显式重绘预览元素。 */
+    private void refreshPreview(String kind) {
+        if (kind == null) return;
+        switch (kind) {
+            case "ball":
+                applySizeAndAlpha();
+                if (ballAttached) updateBallWindow();
+                applyBallColor();
+                break;
+            case "menu":
+                if (menuOpen) applyMenuStyle();
+                break;
+            case "panel":
+                // 宽度/长度变化直接更新 strip 的 LayoutParams（不重建、不重播动画）
+                applyPanelStyle();
+                if (panelOpen && strip != null && panelStripLp != null) {
+                    int stripW = (int) dp(Prefs.getPanelWidthDp(this));
+                    int topBound = statusBarHeightPx() + (int) dp(8);
+                    int bottomBound = screenH - (int) dp(40);
+                    int availH = Math.max((int) dp(240), bottomBound - topBound);
+                    int stripH = (int) (availH * Prefs.getPanelHeightPct(this));
+                    panelStripLp.width = stripW;
+                    panelStripLp.height = stripH;
+                    panelStripLp.leftMargin = screenW - stripW - (int) dp(8);
+                    panelStripLp.topMargin = topBound + (availH - stripH) / 2;
+                    try { strip.setLayoutParams(panelStripLp); } catch (Throwable ignored) {}
+                }
+                break;
+            case "recall":
+                if (recallAttached) applyRecallStyle(recallDotView);
+                break;
+        }
+    }
+
+    /** 松手后恢复：去掉非触摸 flag，关掉为预览而开的菜单/面板，还原球状态。 */
+    private void endPreview() {
+        if (!previewMode) return;
+        previewMode = false;
+
+        setPreviewTouch(ballParams, ballView, false);
+        setPreviewTouch(menuParams, menuContainer, false);
+        setPreviewTouch(panelParams, panelContainer, false);
+        setPreviewTouch(recallParams, recallDotView, false);
+
+        String kind = previewKind;
+        // 播放与唤出对称的退场动画，而不是直接消失
+        if ("menu".equals(kind)) removeMenu();
+        if ("panel".equals(kind)) closeSidePanel(true);
+        if ("recall".equals(kind) && ballState == STATE_NORMAL) removeRecall();
+
+        // 球状态还原：预览前是半隐藏/隐藏的，拖完回到原状态
+        if (ballStateBeforePreview >= 0 && ballState != ballStateBeforePreview) {
+            int prev = ballStateBeforePreview;
+            if (prev == STATE_HIDDEN) hideBallToRecall();
+            else if (prev == STATE_EDGE) snapToEdge(edgeSide);
+        }
+        ballStateBeforePreview = -1;
+        previewKind = null;
+    }
+
+    /**
+     * 预览态触摸处理：留空实现。
+     * 曾试 FLAG_NOT_TOUCHABLE 想让事件穿透，但本 ROM 会把非触摸悬浮窗整体渲染成半透明，
+     * 导致透明度预览不准；因此预览窗口保持正常可触摸、不透明度与手势召出完全一致。
+     * 菜单在球侧、面板在右缘，一般不遮挡设置页中间的滑条。
+     */
+    private void setPreviewTouch(WindowManager.LayoutParams lp, View v, boolean passthrough) {
+        // no-op：预览窗口保持与真实元素完全相同的窗口属性
     }
 
     // ---------------------------------------------------------------- 配置响应
@@ -340,14 +481,21 @@ public class FloatBallService extends Service
             applySizeAndAlpha();
             if (ballAttached) updateBallWindow();
         } else if (Prefs.KEY_RECALL_SIZE_DP.equals(key) || Prefs.KEY_RECALL_ALPHA.equals(key)
-                || Prefs.KEY_RECALL_COLOR.equals(key)) {
+                || Prefs.KEY_RECALL_COLOR.equals(key) || Prefs.KEY_MODE_RECALL.equals(key)
+                || Prefs.KEY_IMG_RECALL.equals(key)) {
             if (recallAttached) applyRecallStyle(recallDotView); // 召回点设置实时生效
-        } else if (Prefs.KEY_PANEL_COLOR.equals(key) || Prefs.KEY_PANEL_ALPHA.equals(key)) {
-            applyPanelStyle(); // 侧面板配色 / 透明度实时生效
-        } else if (Prefs.KEY_MENU_COLOR.equals(key) || Prefs.KEY_MENU_ALPHA.equals(key)) {
-            if (menuOpen) applyMenuStyle(); // 菜单配色 / 透明度实时生效
-        } else if (Prefs.KEY_BALL_COLOR.equals(key)) {
-            applyBallColor(); // 球体配色实时生效
+        } else if (Prefs.KEY_PANEL_COLOR.equals(key) || Prefs.KEY_PANEL_ALPHA.equals(key)
+                || Prefs.KEY_MODE_PANEL.equals(key) || Prefs.KEY_IMG_PANEL.equals(key)
+                || Prefs.KEY_MASK_PANEL.equals(key) || Prefs.KEY_MASK_COLOR_PANEL.equals(key)) {
+            applyPanelStyle(); // 侧面板配色 / 图片实时生效
+        } else if (Prefs.KEY_MENU_COLOR.equals(key) || Prefs.KEY_MENU_ALPHA.equals(key)
+                || Prefs.KEY_MODE_MENU.equals(key) || Prefs.KEY_IMG_MENU.equals(key)
+                || Prefs.KEY_MASK_MENU.equals(key) || Prefs.KEY_MASK_COLOR_MENU.equals(key)) {
+            if (menuOpen) applyMenuStyle(); // 菜单配色 / 图片实时生效
+        } else if (Prefs.KEY_BALL_COLOR.equals(key) || Prefs.KEY_MODE_BALL.equals(key)
+                || Prefs.KEY_IMG_BALL.equals(key) || Prefs.KEY_MASK_BALL.equals(key)
+                || Prefs.KEY_MASK_COLOR_BALL.equals(key)) {
+            applyBallColor(); // 球体配色 / 图片 / 遮罩实时生效
         }
     }
 
@@ -375,8 +523,13 @@ public class FloatBallService extends Service
     }
 
     private void applyBallColorTo(NavBallView v) {
-        int[] colors = Prefs.ballColors(Prefs.getBallColorIndex(this));
+        int idx = Prefs.getBallColorIndex(this);
+        int[] colors = Prefs.ballColors(idx);
         v.setBallColors(colors[0], colors[1]);
+        v.setMode(Prefs.getBallMode(this));
+        v.setImagePath(Prefs.getBallImage(this));
+        v.setImageMask(Prefs.getMask(this, Prefs.KEY_MASK_BALL),
+                Prefs.getMaskColor(this, Prefs.KEY_MASK_COLOR_BALL) == Prefs.MASK_BLACK);
     }
 
     private void showBall(boolean animateIn) {
@@ -917,8 +1070,11 @@ public class FloatBallService extends Service
 
     private void applyRecallStyle(RecallDotView v) {
         if (v == null) return;
-        v.setDotStyle(Prefs.recallColor(Prefs.getRecallColorIndex(this)),
+        int idx = Prefs.getRecallColorIndex(this);
+        v.setDotStyle(Prefs.recallColor(idx),
                 Prefs.getRecallAlpha(this), Prefs.getRecallSizeDp(this));
+        v.setMode(Prefs.getRecallMode(this));
+        v.setImagePath(Prefs.getRecallImage(this));
     }
 
     private void popOutFromEdge() {
@@ -1279,7 +1435,7 @@ public class FloatBallService extends Service
 
         menuPanel = new LinearLayout(this);
         menuPanel.setOrientation(LinearLayout.VERTICAL);
-        menuBg = new GradientDrawable();
+        menuBg = new ImageBackgroundDrawable(0xFFF2F3F5, dp(16));
         menuBg.setCornerRadius(dp(16));
         menuPanel.setBackground(menuBg);
         menuPanel.setPadding((int) dp(8), (int) dp(10), (int) dp(8), (int) dp(10));
@@ -1344,7 +1500,7 @@ public class FloatBallService extends Service
         lp.topMargin = (int) menuY;
         menuContainer.addView(menuPanel, lp);
 
-        WindowManager.LayoutParams menuParams = new WindowManager.LayoutParams(
+        menuParams = new WindowManager.LayoutParams(
                 screenW, screenH,
                 overlayType(),
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
@@ -1356,14 +1512,14 @@ public class FloatBallService extends Service
         windowManager.addView(menuContainer, menuParams);
         menuOpen = true;
 
-        // #6 出场：淡入 + 以球侧为锚点的轻微缩放位移，语言与侧面板统一
-        menuPanel.setAlpha(0f);
+        // #6 出场：透明度直接设定（不进动画，避免拖动时被旧目标拽回），动画只做缩放位移
+        menuPanel.setAlpha(Prefs.getMenuAlpha(this));
         menuPanel.setScaleX(0.86f);
         menuPanel.setScaleY(0.86f);
         menuPanel.setPivotX(ballCenterX < screenW / 2f ? 0f : menuPanel.getWidth());
         menuPanel.setPivotY(menuPanel.getHeight() / 2f);
         menuPanel.setTranslationX(ballCenterX < screenW / 2f ? -dp(12) : dp(12));
-        menuPanel.animate().alpha(1f).scaleX(1f).scaleY(1f).translationX(0f)
+        menuPanel.animate().scaleX(1f).scaleY(1f).translationX(0f)
                 .setDuration(MENU_ANIM_MS).setInterpolator(new OvershootInterpolator(0.8f)).start();
     }
 
@@ -1373,14 +1529,37 @@ public class FloatBallService extends Service
         int idx = Prefs.getMenuColorIndex(this);
         int alpha = (int) (Prefs.getMenuAlpha(this) * 255);
         int rgb = Prefs.paletteColorArgb(idx);
-        menuBg.setColor((alpha << 24) | (rgb & 0x00FFFFFF));
-        boolean light = Prefs.isLightPalette(idx);
-        menuFgColor = light ? 0xFF202225 : 0xFFEDEDF2;
-        // 依主人要求：白/灰底 → 按压底色用深色；黑底 → 按压底色用浅色
-        menuPressColor = light ? 0x22000000 : 0x22FFFFFF;
+        boolean imageMode = Prefs.getMenuMode(this) == Prefs.MODE_IMAGE;
+
+
+        if (menuBg instanceof ImageBackgroundDrawable) {
+            ImageBackgroundDrawable ib = (ImageBackgroundDrawable) menuBg;
+            int mask = Prefs.getMask(this, Prefs.KEY_MASK_MENU);
+            boolean darkMask = Prefs.getMaskColor(this, Prefs.KEY_MASK_COLOR_MENU) == Prefs.MASK_BLACK;
+            ib.configure(imageMode ? Prefs.getMenuImage(this) : null,
+                    imageMode ? mask : 0, darkMask,
+                    (alpha << 24) | (rgb & 0x00FFFFFF), dp(16));
+        } else {
+            menuBg.setColor((alpha << 24) | (rgb & 0x00FFFFFF));
+        }
+        if (menuPanel != null) {
+            menuPanel.setElevation(dp(6));
+            // View alpha 承载整体透明度：纯色/图片模式都生效，且是实际生效的通道
+            menuPanel.setAlpha(Prefs.getMenuAlpha(this));
+        }
+
+        // 文字色：图片模式按遮罩颜色定（黑遮罩→浅字，白遮罩→深字）；纯色模式按黑白灰定
+        boolean darkFg;
+        if (imageMode) {
+            darkFg = Prefs.getMaskColor(this, Prefs.KEY_MASK_COLOR_MENU) == Prefs.MASK_WHITE;
+        } else {
+            darkFg = Prefs.isLightPalette(idx);
+        }
+        menuFgColor = darkFg ? 0xFF202225 : 0xFFEDEDF2;
+        menuPressColor = darkFg ? 0x22000000 : 0x22FFFFFF;
         for (TextView tv : menuLabelViews) tv.setTextColor(menuFgColor);
         for (ImageView iv : menuIconViews) {
-            if (light) iv.setColorFilter(0xFF202225);
+            if (darkFg) iv.setColorFilter(0xFF202225);
             else iv.clearColorFilter();
         }
     }
@@ -1547,7 +1726,7 @@ public class FloatBallService extends Service
         strip = new LinearLayout(this);
         strip.setOrientation(LinearLayout.VERTICAL);
         strip.setGravity(Gravity.CENTER_HORIZONTAL);
-        stripBg = new GradientDrawable();
+        stripBg = new ImageBackgroundDrawable(0xFFF2F3F5, dp(20 * panelScale));
         stripBg.setCornerRadius(dp(20 * panelScale));
         strip.setBackground(stripBg);
         strip.setPadding((int) dp(6 * panelScale), (int) dp(8 * panelScale),
@@ -1596,23 +1775,24 @@ public class FloatBallService extends Service
         slp.gravity = Gravity.TOP | Gravity.START;
         slp.leftMargin = screenW - stripW - (int) dp(8);
         slp.topMargin = topMargin;
+        panelStripLp = slp;
         panelContainer.addView(strip, slp);
 
-        WindowManager.LayoutParams pp = new WindowManager.LayoutParams(
+        panelParams = new WindowManager.LayoutParams(
                 screenW, screenH, overlayType(),
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
                 PixelFormat.TRANSLUCENT);
-        pp.gravity = Gravity.TOP | Gravity.START;
-        pp.x = 0;
-        pp.y = 0;
-        applyFullDisplay(pp);
-        windowManager.addView(panelContainer, pp);
+        panelParams.gravity = Gravity.TOP | Gravity.START;
+        panelParams.x = 0;
+        panelParams.y = 0;
+        applyFullDisplay(panelParams);
+        windowManager.addView(panelContainer, panelParams);
         panelOpen = true;
 
-        // 从右缘滑入
-        strip.setAlpha(0f);
+        // 从右缘滑入：透明度直接设定（不进动画，避免拖动时被旧目标拽回），动画只做位移
+        strip.setAlpha(Prefs.getPanelAlpha(this));
         strip.setTranslationX(dp(90));
-        strip.animate().alpha(1f).translationX(0f).setDuration(180).start();
+        strip.animate().translationX(0f).setDuration(180).start();
     }
 
     private void closeSidePanel() {
@@ -1628,6 +1808,7 @@ public class FloatBallService extends Service
         LinearLayout s = strip;
         strip = null;
         stripBg = null;
+        panelStripLp = null;
         panelDivider = null;
         quickIconViews.clear();
         if (animate && s != null) {
@@ -1652,16 +1833,31 @@ public class FloatBallService extends Service
         int idx = Prefs.getPanelColorIndex(this);
         int alpha = (int) (Prefs.getPanelAlpha(this) * 255);
         int rgb = Prefs.panelColorArgb(idx);
-        stripBg.setColor((alpha << 24) | (rgb & 0x00FFFFFF));
-        boolean invertIcons = (idx == Prefs.COLOR_WHITE);
-        // 白/灰底 → 按压底色用深色；黑底 → 用浅色
-        panelPressColor = Prefs.isLightPalette(idx) ? 0x22000000 : 0x22FFFFFF;
-        // 分割线同理：浅底用深色线，深底用浅色线
+        boolean imageMode = Prefs.getPanelMode(this) == Prefs.MODE_IMAGE;
+
+        if (stripBg instanceof ImageBackgroundDrawable) {
+            ImageBackgroundDrawable ib = (ImageBackgroundDrawable) stripBg;
+            int mask = Prefs.getMask(this, Prefs.KEY_MASK_PANEL);
+            boolean darkMask = Prefs.getMaskColor(this, Prefs.KEY_MASK_COLOR_PANEL) == Prefs.MASK_BLACK;
+            ib.configure(imageMode ? Prefs.getPanelImage(this) : null,
+                    imageMode ? mask : 0, darkMask,
+                    (alpha << 24) | (rgb & 0x00FFFFFF), dp(20 * panelScale));
+        } else {
+            stripBg.setColor((alpha << 24) | (rgb & 0x00FFFFFF));
+        }
+        // View alpha 承载整体透明度（纯色/图片模式都生效）
+        if (strip != null) strip.setAlpha(Prefs.getPanelAlpha(this));
+
+        // 图标/按压/分割线明暗：图片模式按遮罩颜色（白遮罩→深图标），纯色模式按黑白灰
+        final boolean lightSurface = imageMode
+                ? (Prefs.getMaskColor(this, Prefs.KEY_MASK_COLOR_PANEL) == Prefs.MASK_WHITE)
+                : Prefs.isLightPalette(idx);
+        boolean invertIcons = lightSurface && (imageMode || idx == Prefs.COLOR_WHITE);
+        panelPressColor = lightSurface ? 0x22000000 : 0x22FFFFFF;
         if (panelDivider != null) {
-            panelDivider.setBackgroundColor(Prefs.isLightPalette(idx) ? 0x30000000 : 0x30FFFFFF);
+            panelDivider.setBackgroundColor(lightSurface ? 0x30000000 : 0x30FFFFFF);
         }
         for (ImageView iv : quickIconViews) {
-            // 注意：不能用三元 ? null : int —— 会编译成 setColorFilter(int) 并在拆箱 null 时 NPE
             if (invertIcons) iv.setColorFilter(0xFF202225);
             else iv.clearColorFilter();
         }

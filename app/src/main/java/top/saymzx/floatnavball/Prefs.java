@@ -65,7 +65,7 @@ public final class Prefs {
     public static final float MIN_RECALL_SIZE_DP = 6f;
     public static final float MAX_RECALL_SIZE_DP = 28f;
     public static final float DEFAULT_RECALL_ALPHA = 0.90f;
-    public static final float MIN_RECALL_ALPHA = 0.10f;
+    public static final float MIN_RECALL_ALPHA = 0.0f;   // 0 = 完全透明
     public static final float MAX_RECALL_ALPHA = 1.0f;
 
     public static final int COLOR_GRAY = 0;
@@ -217,6 +217,103 @@ public final class Prefs {
             default:
                 return new int[]{0xFF4B4F56, 0xFFE8EAED};
         }
+    }
+
+    // ---- 外观模式（#28）----
+    // 每个组件两种外观：纯色（黑白灰）/ 自定义背景图。选了图片后黑白灰对该组件不生效。
+    public static final int MODE_SOLID = 0;
+    public static final int MODE_IMAGE = 1;
+
+    // 外观页上次停留的页签：0=纯色 1=自定义背景
+    public static final String KEY_APPEARANCE_TAB = "appearance_tab";
+    public static int getAppearanceTab(Context ctx) {
+        return clampInt(get(ctx).getInt(KEY_APPEARANCE_TAB, 0), 0, 1);
+    }
+    public static void setAppearanceTab(Context ctx, int tab) {
+        get(ctx).edit().putInt(KEY_APPEARANCE_TAB, clampInt(tab, 0, 1)).apply();
+    }
+
+    // 用新键名，避免旧版材质值(1/2)被误读成图片模式
+    public static final String KEY_MODE_BALL = "mode_ball";
+    public static final String KEY_MODE_MENU = "mode_menu";
+    public static final String KEY_MODE_PANEL = "mode_panel";
+    public static final String KEY_MODE_RECALL = "mode_recall";
+
+    public static final String KEY_IMG_BALL = "img_ball";
+    public static final String KEY_IMG_MENU = "img_menu";
+    public static final String KEY_IMG_PANEL = "img_panel";
+    public static final String KEY_IMG_RECALL = "img_recall";
+
+    // 球/菜单/面板图片遮罩：颜色（黑/白）与深浅（0-90%）独立可调
+    public static final String KEY_MASK_BALL = "mask_ball";   // 深浅（旧数据沿用）
+    public static final String KEY_MASK_MENU = "mask_menu";
+    public static final String KEY_MASK_PANEL = "mask_panel";
+    public static final String KEY_MASK_COLOR_BALL = "maskc_ball"; // 颜色 0白/1黑
+    public static final String KEY_MASK_COLOR_MENU = "maskc_menu";
+    public static final String KEY_MASK_COLOR_PANEL = "maskc_panel";
+    public static final int DEFAULT_MASK = 25;
+    public static final int MASK_WHITE = 0;
+    public static final int MASK_BLACK = 1;
+
+    public static int getMode(Context ctx, String key) {
+        return clampInt(get(ctx).getInt(key, MODE_SOLID), MODE_SOLID, MODE_IMAGE);
+    }
+    public static void setMode(Context ctx, String key, int mode) {
+        get(ctx).edit().putInt(key, clampInt(mode, MODE_SOLID, MODE_IMAGE)).apply();
+    }
+    public static int getBallMode(Context ctx)   { return getMode(ctx, KEY_MODE_BALL); }
+    public static int getMenuMode(Context ctx)   { return getMode(ctx, KEY_MODE_MENU); }
+    public static int getPanelMode(Context ctx)  { return getMode(ctx, KEY_MODE_PANEL); }
+    public static int getRecallMode(Context ctx) { return getMode(ctx, KEY_MODE_RECALL); }
+
+    public static String getImagePath(Context ctx, String key) {
+        return get(ctx).getString(key, null);
+    }
+    public static void setImagePath(Context ctx, String key, String path) {
+        get(ctx).edit().putString(key, path).apply();
+    }
+    public static String getBallImage(Context ctx)   { return getImagePath(ctx, KEY_IMG_BALL); }
+    public static String getMenuImage(Context ctx)   { return getImagePath(ctx, KEY_IMG_MENU); }
+    public static String getPanelImage(Context ctx)  { return getImagePath(ctx, KEY_IMG_PANEL); }
+    public static String getRecallImage(Context ctx) { return getImagePath(ctx, KEY_IMG_RECALL); }
+
+    /** 遮罩深浅 0-70（再高就不如纯色，故封顶 70）。 */
+    public static int getMask(Context ctx, String key) {
+        return clampInt(get(ctx).getInt(key, DEFAULT_MASK), 0, 70);
+    }
+    public static void setMask(Context ctx, String key, int v) {
+        get(ctx).edit().putInt(key, clampInt(v, 0, 70)).apply();
+    }
+
+    /** 遮罩颜色：黑 / 白。默认白（旧数据无颜色键，迁移后观感不变）。 */
+    public static int getMaskColor(Context ctx, String key) {
+        return clampInt(get(ctx).getInt(key, MASK_WHITE), MASK_WHITE, MASK_BLACK);
+    }
+    public static void setMaskColor(Context ctx, String key, int color) {
+        get(ctx).edit().putInt(key, clampInt(color, MASK_WHITE, MASK_BLACK)).apply();
+    }
+
+    /** 全局颜色预设：把黑白灰配色应用到四个组件，并把四者都切回纯色模式。 */
+    public static void applyGlobalColor(Context ctx, int color) {
+        int c = clampInt(color, 0, 2);
+        get(ctx).edit()
+                .putInt(KEY_BALL_COLOR, c)
+                .putInt(KEY_MENU_COLOR, c)
+                .putInt(KEY_PANEL_COLOR, c)
+                .putInt(KEY_RECALL_COLOR, c)
+                .putInt(KEY_MODE_BALL, MODE_SOLID)
+                .putInt(KEY_MODE_MENU, MODE_SOLID)
+                .putInt(KEY_MODE_PANEL, MODE_SOLID)
+                .putInt(KEY_MODE_RECALL, MODE_SOLID)
+                .apply();
+    }
+
+    /** 四个组件的颜色是否全部一致；一致返回该颜色值，否则返回 -1。 */
+    public static int uniformColor(Context ctx) {
+        int ball = getBallColorIndex(ctx);
+        if (getMenuColorIndex(ctx) == ball && getPanelColorIndex(ctx) == ball
+                && getRecallColorIndex(ctx) == ball) return ball;
+        return -1;
     }
 
     // ---- 导航模式 ----

@@ -31,7 +31,6 @@ public final class ActionRegistry {
     public static final String A_LOCK_SCREEN = "lock_screen";
     public static final String A_POWER_DIALOG = "power_dialog";
     public static final String A_SCREENSHOT = "screenshot";
-    public static final String A_SPLIT_SCREEN = "split_screen";
     public static final String A_A11Y_SETTINGS = "a11y_settings";
     public static final String A_A11Y_BUTTON_SETTINGS = "a11y_button_settings";
     public static final String A_SIDE_PANEL = "side_panel";
@@ -71,7 +70,6 @@ public final class ActionRegistry {
             new Action(A_LOCK_SCREEN, R.string.act_lock_screen, R.drawable.ic_lock, 28, true),
             new Action(A_POWER_DIALOG, R.string.act_power_dialog, R.drawable.ic_power, 28, true),
             new Action(A_SCREENSHOT, R.string.act_screenshot, R.drawable.ic_screenshot, 34, true),
-            new Action(A_SPLIT_SCREEN, R.string.act_split_screen, R.drawable.ic_split, 24, true),
             new Action(A_A11Y_SETTINGS, R.string.act_a11y_settings, R.drawable.ic_settings, 0, false),
             new Action(A_A11Y_BUTTON_SETTINGS, R.string.act_a11y_button_settings, R.drawable.ic_settings, 0, false),
             new Action(A_SIDE_PANEL, R.string.action_side_panel, R.drawable.ic_panel, 0, false),
@@ -174,9 +172,6 @@ public final class ActionRegistry {
                     break;
                 case A_SCREENSHOT:
                     if (Build.VERSION.SDK_INT >= 34) runner.run(AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT);
-                    break;
-                case A_SPLIT_SCREEN:
-                    if (Build.VERSION.SDK_INT >= 24) runner.run(AccessibilityService.GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN);
                     break;
                 case A_A11Y_SETTINGS:
                     ctx.startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)

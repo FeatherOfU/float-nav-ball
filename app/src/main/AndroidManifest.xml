@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!-- 悬浮窗（悬浮球） -->
@@ -53,6 +53,15 @@
             android:name=".MenuCustomActivity"
             android:exported="false"
             android:label="@string/menu_custom_title" />
+
+        <!-- 外观设置页 -->
+        <activity
+            android:name=".AppearanceActivity"
+            android:exported="false"
+            android:label="@string/appearance_entry" />
+
+
+
 
         <!-- 悬浮球前台服务：负责悬浮窗、拖拽、隐藏、召回 -->
         <service

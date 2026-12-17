@@ -1,0 +1,448 @@
+package top.saymzx.floatnavball;
+
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.net.Uri;
+import android.os.Bundle;
+import android.provider.MediaStore;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.slider.Slider;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.util.UUID;
+
+/**
+ * 外观设置页（#28）：两个页签。
+ *  - 纯色：全局预设黑白灰（四组件一致才高亮）+ 各组件独立黑白灰。
+ *  - 自定义背景：四个组件各自从相册选图（中心裁切），菜单/面板可调遮罩深浅；
+ *    选图后该组件的黑白灰不生效。
+ */
+public class AppearanceActivity extends AppCompatActivity {
+
+    private static final int REQ_PICK = 2001;
+    private static final int[] COLORS = {
+            Prefs.COLOR_WHITE, Prefs.COLOR_GRAY, Prefs.COLOR_BLACK
+    };
+    private static final int[] COLOR_LABELS = {
+            R.string.color_white, R.string.color_gray, R.string.color_black
+    };
+
+    private LinearLayout container;
+    private boolean imageTab;
+    // 选图目标：组件标识（ball/menu/panel/recall），null=无
+    private String pickingFor;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        setContentView(R.layout.activity_appearance);
+        setTitle(R.string.appearance_entry);
+        container = findViewById(R.id.appearanceContainer);
+        imageTab = Prefs.getAppearanceTab(this) == 1;
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        imageTab = Prefs.getAppearanceTab(this) == 1;
+        rebuild();
+    }
+
+    private void rebuild() {
+        container.removeAllViews();
+
+        // 页签切换
+        LinearLayout tabs = new LinearLayout(this);
+        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        tabs.addView(tabButton(R.string.tab_solid, !imageTab));
+        tabs.addView(tabButton(R.string.tab_image, imageTab));
+        container.addView(tabs);
+
+        TextView note = new TextView(this);
+        note.setText(imageTab ? R.string.appearance_image_note : R.string.appearance_hint);
+        note.setTextColor(getResources().getColor(R.color.text_tertiary));
+        note.setTextSize(13);
+        note.setPadding(0, (int) dp(10), 0, 0);
+        container.addView(note);
+
+        if (imageTab) {
+            buildImageTab();
+        } else {
+            buildSolidTab();
+        }
+    }
+
+    private MaterialButton tabButton(int label, boolean selected) {
+        MaterialButton b = new MaterialButton(this);
+        b.setText(label);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        lp.setMargins(0, (int) dp(12), (int) dp(6), 0);
+        b.setLayoutParams(lp);
+        b.setAlpha(selected ? 1f : 0.5f);
+        b.setOnClickListener(v -> {
+            imageTab = (label == R.string.tab_image);
+            Prefs.setAppearanceTab(this, imageTab ? 1 : 0);
+            rebuild();
+        });
+        return b;
+    }
+
+    // ================= 纯色页 =================
+
+    private void buildSolidTab() {
+        // 全局预设
+        LinearLayout gbody = newCard(R.string.appearance_global, R.string.appearance_global_hint);
+        gbody.addView(label(R.string.appearance_color));
+        LinearLayout grow = buttonRow();
+        int uniform = Prefs.uniformColor(this);
+        for (int i = 0; i < COLORS.length; i++) {
+            MaterialButton b = button(COLOR_LABELS[i]);
+            final int c = COLORS[i];
+            b.setAlpha(uniform == c ? 1f : 0.4f);
+            b.setOnClickListener(v -> {
+                Prefs.applyGlobalColor(this, c);
+                rebuild();
+            });
+            grow.addView(b);
+        }
+        gbody.addView(grow);
+        container.addView(newCardView(gbody));
+
+        // 四组件独立
+        buildSolidComponent(R.string.comp_ball, Prefs.KEY_BALL_COLOR,
+                () -> Prefs.getBallColorIndex(this), c -> Prefs.setBallColorIndex(this, c));
+        buildSolidComponent(R.string.comp_menu, Prefs.KEY_MENU_COLOR,
+                () -> Prefs.getMenuColorIndex(this), c -> Prefs.setMenuColorIndex(this, c));
+        buildSolidComponent(R.string.comp_panel, Prefs.KEY_PANEL_COLOR,
+                () -> Prefs.getPanelColorIndex(this), c -> Prefs.setPanelColorIndex(this, c));
+        buildSolidComponent(R.string.comp_recall, Prefs.KEY_RECALL_COLOR,
+                () -> Prefs.getRecallColorIndex(this), c -> Prefs.setRecallColorIndex(this, c));
+    }
+
+    private interface IntGetter { int get(); }
+    private interface IntSetter { void set(int v); }
+
+    private void buildSolidComponent(int titleRes, String colorKey, IntGetter getter, IntSetter setter) {
+        LinearLayout body = newCard(titleRes, 0);
+        body.addView(label(R.string.appearance_color));
+        LinearLayout row = buttonRow();
+        for (int i = 0; i < COLORS.length; i++) {
+            MaterialButton b = button(COLOR_LABELS[i]);
+            final int c = COLORS[i];
+            b.setTag("c:" + colorKey + ":" + c);
+            b.setAlpha(getter.get() == c ? 1f : 0.4f);
+            b.setOnClickListener(v -> {
+                setter.set(c);
+                refreshSolidButtons();
+            });
+            row.addView(b);
+        }
+        body.addView(row);
+        container.addView(newCardView(body));
+    }
+
+    private void refreshSolidButtons() {
+        traverse(container, (v, parts) -> {
+            if (parts[0].equals("c")) {
+                int cur;
+                String key = parts[1];
+                if (key.equals(Prefs.KEY_BALL_COLOR)) cur = Prefs.getBallColorIndex(this);
+                else if (key.equals(Prefs.KEY_MENU_COLOR)) cur = Prefs.getMenuColorIndex(this);
+                else if (key.equals(Prefs.KEY_PANEL_COLOR)) cur = Prefs.getPanelColorIndex(this);
+                else cur = Prefs.getRecallColorIndex(this);
+                ((MaterialButton) v).setAlpha(cur == Integer.parseInt(parts[2]) ? 1f : 0.4f);
+            }
+        });
+    }
+
+    // ================= 自定义背景页 =================
+
+    private void buildImageTab() {
+        buildImageComponent(R.string.comp_ball, "ball", true);
+        buildImageComponent(R.string.comp_menu, "menu", true);
+        buildImageComponent(R.string.comp_panel, "panel", true);
+        buildImageComponent(R.string.comp_recall, "recall", false);
+    }
+
+    private void buildImageComponent(int titleRes, String id, boolean withMask) {
+        LinearLayout body = newCard(titleRes, 0);
+
+        String modeKey = modeKeyFor(id);
+        String imgKey = imgKeyFor(id);
+        boolean usingImage = Prefs.getMode(this, modeKey) == Prefs.MODE_IMAGE;
+
+        LinearLayout row = buttonRow();
+        MaterialButton pick = button(R.string.appearance_choose_image);
+        pick.setOnClickListener(v -> {
+            pickingFor = id;
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("image/*");
+            startActivityForResult(intent, REQ_PICK);
+        });
+        row.addView(pick);
+
+        MaterialButton clear = button(R.string.appearance_clear_image);
+        clear.setEnabled(usingImage);
+        clear.setAlpha(usingImage ? 1f : 0.4f);
+        clear.setOnClickListener(v -> {
+            Prefs.setImagePath(this, imgKey, null);
+            Prefs.setMode(this, modeKey, Prefs.MODE_SOLID);
+            ImageLoader.clearAll();
+            rebuild();
+        });
+        row.addView(clear);
+        body.addView(row);
+
+        // 缩略图预览 + 当前状态
+        String path = Prefs.getImagePath(this, imgKey);
+        TextView status = new TextView(this);
+        status.setText(usingImage && path != null
+                ? R.string.appearance_has_image : R.string.appearance_no_image);
+        status.setTextColor(getResources().getColor(R.color.text_secondary));
+        status.setTextSize(13);
+        status.setPadding(0, (int) dp(10), 0, 0);
+        if (usingImage && path != null) {
+            Bitmap bmp = ImageLoader.get(path);
+            if (bmp != null) {
+                ImageView thumb = new ImageView(this);
+                thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                thumb.setImageBitmap(bmp);
+                int h = (int) dp(90);
+                thumb.setLayoutParams(new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, h));
+                body.addView(thumb);
+            }
+        }
+        body.addView(status);
+
+        // 遮罩：白/黑自选 + 深浅滑条（球/菜单/面板）
+        if (withMask) {
+            String maskKey = maskKeyFor(id);
+            String maskColorKey = maskColorKeyFor(id);
+
+            body.addView(label(R.string.appearance_mask_color));
+            LinearLayout colorRow = buttonRow();
+            final MaterialButton whiteBtn = button(R.string.mask_white);
+            final MaterialButton blackBtn = button(R.string.mask_black);
+            int curColor = Prefs.getMaskColor(this, maskColorKey);
+            whiteBtn.setAlpha(curColor == Prefs.MASK_WHITE ? 1f : 0.4f);
+            blackBtn.setAlpha(curColor == Prefs.MASK_BLACK ? 1f : 0.4f);
+            whiteBtn.setOnClickListener(v -> {
+                Prefs.setMaskColor(this, maskColorKey, Prefs.MASK_WHITE);
+                whiteBtn.setAlpha(1f); blackBtn.setAlpha(0.4f);
+            });
+            blackBtn.setOnClickListener(v -> {
+                Prefs.setMaskColor(this, maskColorKey, Prefs.MASK_BLACK);
+                blackBtn.setAlpha(1f); whiteBtn.setAlpha(0.4f);
+            });
+            colorRow.addView(whiteBtn);
+            colorRow.addView(blackBtn);
+            body.addView(colorRow);
+
+            body.addView(label(R.string.appearance_mask));
+            com.google.android.material.slider.Slider slider =
+                    new com.google.android.material.slider.Slider(this);
+            slider.setValueFrom(0f);
+            slider.setValueTo(70f);
+            slider.setStepSize(1f);
+            slider.setValue(Prefs.getMask(this, maskKey));
+            slider.addOnChangeListener((s, v, fromUser) -> {
+                if (fromUser) { Prefs.setMask(this, maskKey, Math.round(v)); refreshPreview(id); }
+            });
+            slider.addOnSliderTouchListener(new Slider.OnSliderTouchListener() {
+                @Override public void onStartTrackingTouch(Slider s) { showPreview(id); }
+                @Override public void onStopTrackingTouch(Slider s) { hidePreview(); }
+            });
+            body.addView(slider);
+        }
+
+        container.addView(newCardView(body));
+    }
+
+    private String modeKeyFor(String id) {
+        switch (id) {
+            case "ball": return Prefs.KEY_MODE_BALL;
+            case "menu": return Prefs.KEY_MODE_MENU;
+            case "panel": return Prefs.KEY_MODE_PANEL;
+            default: return Prefs.KEY_MODE_RECALL;
+        }
+    }
+    private String imgKeyFor(String id) {
+        switch (id) {
+            case "ball": return Prefs.KEY_IMG_BALL;
+            case "menu": return Prefs.KEY_IMG_MENU;
+            case "panel": return Prefs.KEY_IMG_PANEL;
+            default: return Prefs.KEY_IMG_RECALL;
+        }
+    }
+    private String maskKeyFor(String id) {
+        if (id.equals("ball")) return Prefs.KEY_MASK_BALL;
+        if (id.equals("menu")) return Prefs.KEY_MASK_MENU;
+        return Prefs.KEY_MASK_PANEL;
+    }
+    private void showPreview(String kind) {
+        if (!Prefs.isEnabled(this)) return;
+        Intent i = new Intent(this, FloatBallService.class);
+        i.setAction(FloatBallService.ACTION_PREVIEW_SHOW);
+        i.putExtra(FloatBallService.EXTRA_PREVIEW_KIND, kind);
+        ContextCompat.startForegroundService(this, i);
+    }
+    private void hidePreview() {
+        Intent i = new Intent(this, FloatBallService.class);
+        i.setAction(FloatBallService.ACTION_PREVIEW_HIDE);
+        ContextCompat.startForegroundService(this, i);
+    }
+    private void refreshPreview(String kind) {
+        if (!Prefs.isEnabled(this)) return;
+        Intent i = new Intent(this, FloatBallService.class);
+        i.setAction(FloatBallService.ACTION_PREVIEW_REFRESH);
+        i.putExtra(FloatBallService.EXTRA_PREVIEW_KIND, kind);
+        ContextCompat.startForegroundService(this, i);
+    }
+
+    private String maskColorKeyFor(String id) {
+        if (id.equals("ball")) return Prefs.KEY_MASK_COLOR_BALL;
+        if (id.equals("menu")) return Prefs.KEY_MASK_COLOR_MENU;
+        return Prefs.KEY_MASK_COLOR_PANEL;
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req == REQ_PICK && res == RESULT_OK && data != null && pickingFor != null) {
+            Uri uri = data.getData();
+            if (uri == null) return;
+            String saved = copyImageToPrivate(uri);
+            if (saved != null) {
+                Prefs.setImagePath(this, imgKeyFor(pickingFor), saved);
+                Prefs.setMode(this, modeKeyFor(pickingFor), Prefs.MODE_IMAGE);
+                ImageLoader.clear(saved);
+                Toast.makeText(this, "已应用背景图", Toast.LENGTH_SHORT).show();
+            } else {
+                Toast.makeText(this, "图片保存失败", Toast.LENGTH_SHORT).show();
+            }
+            pickingFor = null;
+            rebuild();
+        }
+    }
+
+    /** 把相册选的图复制到应用私有 files 目录，返回绝对路径。 */
+    private String copyImageToPrivate(Uri uri) {
+        try {
+            InputStream in = getContentResolver().openInputStream(uri);
+            if (in == null) return null;
+            File dir = new File(getFilesDir(), "appearance");
+            if (!dir.exists()) dir.mkdirs();
+            File out = new File(dir, "bg_" + UUID.randomUUID().toString().replace("-", "") + ".png");
+            FileOutputStream fos = new FileOutputStream(out);
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) fos.write(buf, 0, n);
+            fos.flush();
+            fos.close();
+            in.close();
+            return out.getAbsolutePath();
+        } catch (Throwable t) {
+            Toast.makeText(this, "读取失败：" + t.getMessage(), Toast.LENGTH_SHORT).show();
+            return null;
+        }
+    }
+
+    // ================= 视图构造 helpers =================
+
+    private void traverse(View v, TagHandler handler) {
+        if (v instanceof View && v.getTag() instanceof String) {
+            String[] p = ((String) v.getTag()).split(":");
+            handler.handle(v, p);
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) traverse(g.getChildAt(i), handler);
+        }
+    }
+    private interface TagHandler { void handle(View v, String[] parts); }
+
+    private LinearLayout newCard(int titleRes, int subtitleRes) {
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding((int) dp(16), (int) dp(16), (int) dp(16), (int) dp(16));
+        TextView title = new TextView(this);
+        title.setText(titleRes);
+        title.setTextColor(getResources().getColor(R.color.text_primary));
+        title.setTextSize(17);
+        title.setTypeface(null, android.graphics.Typeface.BOLD);
+        body.addView(title);
+        if (subtitleRes != 0) {
+            TextView sub = new TextView(this);
+            sub.setText(subtitleRes);
+            sub.setTextColor(getResources().getColor(R.color.text_secondary));
+            sub.setTextSize(13);
+            body.addView(sub);
+        }
+        return body;
+    }
+
+    private MaterialCardView newCardView(LinearLayout body) {
+        MaterialCardView card = new MaterialCardView(this);
+        card.setCardBackgroundColor(getResources().getColor(R.color.card_bg));
+        card.setRadius(dp(18));
+        card.setCardElevation(0);
+        card.setStrokeWidth(1);
+        card.setStrokeColor(getResources().getColor(R.color.card_stroke));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = (int) dp(14);
+        card.setLayoutParams(lp);
+        card.addView(body);
+        return card;
+    }
+
+    private TextView label(int textRes) {
+        TextView tv = new TextView(this);
+        tv.setText(textRes);
+        tv.setTextColor(getResources().getColor(R.color.text_secondary));
+        tv.setTextSize(14);
+        tv.setPadding(0, (int) dp(14), 0, (int) dp(2));
+        return tv;
+    }
+
+    private LinearLayout buttonRow() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = (int) dp(6);
+        row.setLayoutParams(lp);
+        return row;
+    }
+
+    private MaterialButton button(int labelRes) {
+        MaterialButton b = new MaterialButton(this);
+        b.setText(labelRes);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        lp.setMargins(0, 0, (int) dp(6), 0);
+        b.setLayoutParams(lp);
+        b.setMinimumWidth(0);
+        return b;
+    }
+
+    private float dp(float v) {
+        return v * getResources().getDisplayMetrics().density;
+    }
+}
