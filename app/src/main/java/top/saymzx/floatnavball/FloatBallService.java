@@ -1160,15 +1160,26 @@ public class FloatBallService extends Service
         return curBallY + ballSizePx > screenH - dp(120);
     }
 
+    /** 球是否停在"会触发自动隐藏"的区域：底部附近，或左右边缘且该边缘行为=召回点。 */
+    private boolean shouldAutoHide() {
+        if (isNearBottom()) return true;
+        float edgeThreshold = Math.max(dp(20), ballSizePx * 0.35f);
+        if (curBallX < edgeThreshold
+                && Prefs.getLeftEdgeBehavior(this) == Prefs.EDGE_RECALL) return true;
+        if (curBallX + ballSizePx > screenW - edgeThreshold
+                && Prefs.getRightEdgeBehavior(this) == Prefs.EDGE_RECALL) return true;
+        return false;
+    }
+
     private void scheduleAutoHideIfNeeded() {
         autoHideHandler.removeCallbacks(autoHideRunnable);
         if (dragging || !ballAttached || ballState != STATE_NORMAL) return;
-        if (!isNearBottom()) return;
+        if (!shouldAutoHide()) return;
         autoHideHandler.postDelayed(autoHideRunnable, AUTO_HIDE_DELAY_MS);
     }
 
     private void autoHideNow() {
-        if (!dragging && ballAttached && ballState == STATE_NORMAL && isNearBottom()) {
+        if (!dragging && ballAttached && ballState == STATE_NORMAL && shouldAutoHide()) {
             hideBallToRecall();
         }
     }
