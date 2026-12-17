@@ -13,6 +13,10 @@ import android.view.animation.OvershootInterpolator;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -32,6 +36,8 @@ import top.saymzx.floatnavball.databinding.ActivityMainBinding;
 public class MainActivity extends AppCompatActivity {
 
     private static final int REQ_NOTIF = 100;
+    private static final int REQ_EXPORT = 200;
+    private static final int REQ_IMPORT = 201;
     private ActivityMainBinding binding;
     private boolean updatingUi = false;
 
@@ -53,6 +59,7 @@ public class MainActivity extends AppCompatActivity {
         setupSwitch();
         setupButtons();
         setupAppearanceEntry();
+        setupBackup();
         setupAboutEntry();
         setupPanelApps();
         setupPanelSize();
@@ -195,6 +202,70 @@ public class MainActivity extends AppCompatActivity {
                 binding.aboutDot.setVisibility(View.VISIBLE);
             }
         });
+    }
+
+    /** 数据备份：导出配置+图片到 zip；从 zip 导入并覆盖。 */
+    private void setupBackup() {
+        binding.btnBackupExport.setOnClickListener(v -> {
+            Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            i.setType("application/zip");
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.putExtra(Intent.EXTRA_TITLE, "float-nav-ball-backup.zip");
+            try { startActivityForResult(i, REQ_EXPORT); }
+            catch (Throwable t) { Toast.makeText(this, getString(R.string.backup_fail, t.getMessage()), Toast.LENGTH_LONG).show(); }
+        });
+        binding.btnBackupImport.setOnClickListener(v -> {
+            Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+            i.setType("*/*");
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            try { startActivityForResult(Intent.createChooser(i, getString(R.string.backup_pick)), REQ_IMPORT); }
+            catch (Throwable t) { Toast.makeText(this, getString(R.string.backup_fail, t.getMessage()), Toast.LENGTH_LONG).show(); }
+        });
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+        if (requestCode == REQ_EXPORT) {
+            try {
+                File tmp = new File(getCacheDir(), "backup_export.zip");
+                BackupHelper.export(this, tmp);
+                InputStream in = new java.io.FileInputStream(tmp);
+                OutputStream out = getContentResolver().openOutputStream(uri);
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                in.close(); out.flush(); out.close();
+                Toast.makeText(this, R.string.backup_export_ok, Toast.LENGTH_LONG).show();
+            } catch (Throwable t) {
+                Toast.makeText(this, getString(R.string.backup_fail, t.getMessage()), Toast.LENGTH_LONG).show();
+            }
+        } else if (requestCode == REQ_IMPORT) {
+            try {
+                File tmp = new File(getCacheDir(), "backup_import.zip");
+                InputStream in = getContentResolver().openInputStream(uri);
+                OutputStream out = new FileOutputStream(tmp);
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                in.close(); out.flush(); out.close();
+                BackupHelper.restore(this, tmp);
+                // 让当前界面与悬浮球立即反映导入的配置
+                refreshPermissionStatus();
+                refreshNavModeButtons();
+                refreshBallPreview();
+                refreshEdgeButtons();
+                if (Prefs.isEnabled(this)) {
+                    stopService(new Intent(this, FloatBallService.class));
+                    ContextCompat.startForegroundService(this, new Intent(this, FloatBallService.class));
+                }
+                Toast.makeText(this, R.string.backup_import_ok, Toast.LENGTH_LONG).show();
+            } catch (Throwable t) {
+                Toast.makeText(this, getString(R.string.backup_fail, t.getMessage()), Toast.LENGTH_LONG).show();
+            }
+        }
     }
 
     /** 拖滑条时让对应元素在屏幕上淡入预览（非触摸悬浮窗），松手淡出。 */

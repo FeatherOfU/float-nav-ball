@@ -177,4 +177,15 @@
     <string name="about_license">许可说明</string>
     <string name="about_license_value">保留所有权利</string>
     <string name="about_footer">悬浮导航球 · 让导航触手可及</string>
+
+    <!-- 数据备份 -->
+    <string name="backup_title">数据备份</string>
+    <string name="backup_desc">导出 / 导入配置与自定义背景图</string>
+    <string name="backup_export">导出配置</string>
+    <string name="backup_import">导入配置</string>
+    <string name="backup_export_ok">已导出到下载目录</string>
+    <string name="backup_import_ok">导入成功，请重启悬浮球生效</string>
+    <string name="backup_fail">操作失败：%1$s</string>
+    <string name="backup_invalid">文件格式不正确</string>
+    <string name="backup_pick">选择备份文件（.zip）</string>
 </resources>
