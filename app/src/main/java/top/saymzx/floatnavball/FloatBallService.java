@@ -188,6 +188,7 @@ public class FloatBallService extends Service
     private boolean gestureArmed = false;                  // 已进入摇杆态
     private float gestureBaseX, gestureBaseY;              // 摇杆底盘中心（原球中心，渲染坐标）
     private boolean gestureFired = false;                  // 本次手势是否已触发动作
+    private int snappedDir = -1;                           // 当前吸附方向（-1=无），用于换方向时轻震动
     private boolean doubleTapPending = false;              // 双击判定：等待第二击
     private final Handler doubleTapHandler = new Handler(Looper.getMainLooper());
     private final Runnable doubleTapTimeout = () -> {
@@ -851,6 +852,7 @@ public class FloatBallService extends Service
         holdInProgress = false;
         gestureArmed = true;
         gestureFired = false;
+        snappedDir = -1;
         gestureBaseX = curBallX;
         gestureBaseY = curBallY;
         if (holdAnim != null) holdAnim.cancel();
@@ -929,19 +931,63 @@ public class FloatBallService extends Service
         }
     }
 
-    /** 摇杆态：更新摇杆头偏移（相对球中心），返回是否超过阈值。 */
+    /** 摇杆态：更新摇杆头偏移（相对球中心）。默认自由跟随；仅当非常接近垂直方向
+     *  （±5° 内）时才轻微吸附到该轴，进入/切换吸附方向时震动一次。返回是否超过阈值。 */
+    private static final float SNAP_COS = 0.99619f; // cos(5°)：离垂直方向 5° 内才算吸附
     private boolean updateJoystick(float dx, float dy) {
         float maxKnob = ballSizePx * 1.25f; // 摇杆头可偏移范围（底盘半径内）
-        if (joystickView != null) {
-            float nx = dx, ny = dy;
-            float len = (float) Math.hypot(nx, ny);
-            if (len > maxKnob && len > 0f) {
-                nx = nx / len * maxKnob;
-                ny = ny / len * maxKnob;
-            }
-            joystickView.setKnob(nx, ny);
+        float dead = dp(GESTURE_DEADZONE_DP);
+        float nx = dx, ny = dy;
+        float len = (float) Math.hypot(nx, ny);
+        if (len > maxKnob && len > 0f) {
+            nx = nx / len * maxKnob;
+            ny = ny / len * maxKnob;
         }
-        return Math.max(Math.abs(dx), Math.abs(dy)) >= dp(GESTURE_DEADZONE_DP);
+
+        boolean pastDead = Math.max(Math.abs(dx), Math.abs(dy)) >= dead;
+        int dir = -1;
+        if (pastDead && len > 0f) {
+            // 与 fireGesture 一致的主导轴判定
+            if (Math.abs(dx) >= Math.abs(dy)) dir = dx > 0 ? GESTURE_RIGHT : GESTURE_LEFT;
+            else dir = dy > 0 ? GESTURE_DOWN : GESTURE_UP;
+            // 仅当离垂直方向足够近（±5°）才吸附，其余角度保持自由跟随
+            float mainComp = Math.max(Math.abs(dx), Math.abs(dy));
+            if (mainComp / len >= SNAP_COS) {
+                float mag = (dir == GESTURE_RIGHT || dir == GESTURE_LEFT) ? nx : ny;
+                nx = 0f; ny = 0f;
+                switch (dir) {
+                    case GESTURE_RIGHT: nx = mag; break;
+                    case GESTURE_LEFT:  nx = mag; break;
+                    case GESTURE_DOWN:  ny = mag; break;
+                    case GESTURE_UP:    ny = mag; break;
+                }
+                if (dir != snappedDir) {
+                    snappedDir = dir;
+                    vibrateSnap();
+                }
+            } else {
+                snappedDir = -1; // 离开吸附角，重置，下次再进入会再震
+            }
+        } else if (snappedDir != -1) {
+            snappedDir = -1;
+        }
+
+        if (joystickView != null) joystickView.setKnob(nx, ny);
+        return pastDead;
+    }
+
+    /** 吸附震动：比进入摇杆的满强度 20ms 轻，但足以明显感知。 */
+    private void vibrateSnap() {
+        try {
+            android.os.Vibrator v = (android.os.Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+            if (v == null) return;
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                v.vibrate(android.os.VibrationEffect.createOneShot(18, 180));
+            } else {
+                v.vibrate(18);
+            }
+        } catch (Throwable ignored) {
+        }
     }
 
     /** 松手时根据摇杆偏移方向触发手势；未超阈值则视为"长按不滑"=回主页。 */
@@ -1020,6 +1066,7 @@ public class FloatBallService extends Service
         holdInProgress = false;
         if (gestureArmed) {
             gestureArmed = false;
+            snappedDir = -1;
             restoreBallWindowFromJoystick();
         }
     }
