@@ -29,7 +29,7 @@ android {
 
     buildTypes {
         debug {
-            // 默认 debug 签名，便于快速测试
+            // 榛樿 debug 绛惧悕锛屼究浜庡揩閫熸祴璇?
             applicationIdSuffix ".debug"
             versionNameSuffix "-debug"
         }
