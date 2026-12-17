@@ -162,4 +162,19 @@
     <string name="onboard_gesture_points">• 双击：返回\n• 长按约 0.3 秒，出现进度弧后进入摇杆，朝方向滑动触发：上=多任务 / 下=通知栏 / 左=侧面板 / 右=打开设置；不滑动直接松开=回主页\n• 7 个手势均可自定义绑定动作</string>
     <string name="onboard_enter">进入</string>
     <string name="onboard_hint">请先选择一种导航方式</string>
+
+    <!-- 关于页面 -->
+    <string name="about_title">关于</string>
+    <string name="about_subtitle_latest">当前版本 %1$s，已是最新版本</string>
+    <string name="about_subtitle_update">当前版本 %1$s，有新版本 %2$s</string>
+    <string name="about_version">版本</string>
+    <string name="about_update_status">版本更新</string>
+    <string name="about_update_latest">已是最新版本</string>
+    <string name="about_update_available">发现新版本 %1$s</string>
+    <string name="about_github">项目主页</string>
+    <string name="about_github_value">github.com/FeatherOfU/float-nav-ball</string>
+    <string name="about_changelog">更新日志</string>
+    <string name="about_license">许可说明</string>
+    <string name="about_license_value">保留所有权利</string>
+    <string name="about_footer">悬浮导航球 · 让导航触手可及</string>
 </resources>

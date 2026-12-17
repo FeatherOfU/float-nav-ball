@@ -12,6 +12,10 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 手势就绪时的短震动反馈 -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- 关于页查询 GitHub 最新版本 -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 下载新版 APK 后安装 -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- 手电筒动作（camera2 torch） -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
@@ -65,6 +69,12 @@
             android:name=".AppearanceActivity"
             android:exported="false"
             android:label="@string/appearance_entry" />
+
+        <!-- 关于页 -->
+        <activity
+            android:name=".AboutActivity"
+            android:exported="false"
+            android:label="@string/about_title" />
 
 
 

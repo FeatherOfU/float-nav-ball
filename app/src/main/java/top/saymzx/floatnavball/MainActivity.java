@@ -53,6 +53,7 @@ public class MainActivity extends AppCompatActivity {
         setupSwitch();
         setupButtons();
         setupAppearanceEntry();
+        setupAboutEntry();
         setupPanelApps();
         setupPanelSize();
         setupMenuAlpha();
@@ -179,6 +180,21 @@ public class MainActivity extends AppCompatActivity {
         binding.btnAppearance.setOnClickListener(v ->
                 startActivity(new Intent(this, AppearanceActivity.class)));
         refreshBallPreview();
+    }
+
+    /** 关于入口：显示版本状态 + 更新红点，点击进入关于页。 */
+    private void setupAboutEntry() {
+        String version = BuildConfig.VERSION_NAME;
+        binding.aboutSubtitle.setText(getString(R.string.about_subtitle_latest, version));
+        binding.cardAbout.setOnClickListener(v ->
+                startActivity(new Intent(this, AboutActivity.class)));
+        UpdateChecker.check(version, (tag, hasUpdate, apkUrl) -> {
+            if (hasUpdate) {
+                binding.aboutSubtitle.setText(
+                        getString(R.string.about_subtitle_update, version, tag));
+                binding.aboutDot.setVisibility(View.VISIBLE);
+            }
+        });
     }
 
     /** 拖滑条时让对应元素在屏幕上淡入预览（非触摸悬浮窗），松手淡出。 */
