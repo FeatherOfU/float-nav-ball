@@ -1,9 +1,14 @@
 package top.saymzx.floatnavball.view;
 
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Paint;
 import android.view.View;
+
+import top.saymzx.floatnavball.ImageLoader;
+import top.saymzx.floatnavball.Prefs;
 
 /**
  * 手势摇杆层：全屏透明 View，只在球中心位置画一个"底盘 + 可偏移小球"。
@@ -16,9 +21,17 @@ public class JoystickView extends View {
     private final Paint basePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint knobPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint iconPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint imagePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint maskPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     private int fillColor = 0xFF4B4F56;
     private int iconColor = 0xFFE8EAED;
+
+    // 摇杆头外观：与球本体保持一致（纯色 / 自定义背景图）
+    private int mode = Prefs.MODE_SOLID;
+    private String imagePath;
+    private int maskPercent = 0;      // 遮罩深浅 0-70
+    private boolean maskBlack = false; // false=白，true=黑
 
     // 底盘中心（屏幕坐标，相对本全屏 View 左上）
     private float cx, cy;
@@ -40,6 +53,15 @@ public class JoystickView extends View {
     public void setColors(int fill, int icon) {
         this.fillColor = fill;
         this.iconColor = icon;
+    }
+
+    /** 与球本体同一套外观参数：纯色 / 自定义背景图 + 遮罩。 */
+    public void setAppearance(int mode, String imagePath, int maskPercent, boolean maskBlack) {
+        this.mode = mode;
+        this.imagePath = imagePath;
+        this.maskPercent = Math.max(0, Math.min(70, maskPercent));
+        this.maskBlack = maskBlack;
+        invalidate();
     }
 
     /**
@@ -80,12 +102,37 @@ public class JoystickView extends View {
         // 摇杆头：跟随手指偏移
         float kx = cx + knobDx;
         float ky = cy + knobDy;
-        knobPaint.setColor((alpha << 24) | (fillColor & 0x00FFFFFF));
-        canvas.drawCircle(kx, ky, knobR, knobPaint);
+        boolean imageOk = false;
+        if (mode == Prefs.MODE_IMAGE && imagePath != null) {
+            Bitmap bmp = ImageLoader.get(imagePath);
+            if (bmp != null) {
+                imagePaint.setShader(CropShader.forCircle(bmp, kx, ky, knobR));
+                imagePaint.setAlpha(alpha);
+                canvas.drawCircle(kx, ky, knobR, imagePaint);
+                if (maskPercent > 0) {
+                    maskPaint.setColor(maskBlack ? Color.BLACK : Color.WHITE);
+                    maskPaint.setAlpha((int) (alpha * (maskPercent / 100f)));
+                    canvas.drawCircle(kx, ky, knobR, maskPaint);
+                }
+                imageOk = true;
+            }
+        }
+        if (!imageOk) {
+            knobPaint.setColor((alpha << 24) | (fillColor & 0x00FFFFFF));
+            canvas.drawCircle(kx, ky, knobR, knobPaint);
+        }
 
         // 图标
-        iconPaint.setColor((alpha << 24) | (iconColor & 0x00FFFFFF));
+        iconPaint.setColor((alpha << 24) | (currentIconColor() & 0x00FFFFFF));
         drawIcon(canvas, kx, ky, knobR);
+    }
+
+    /** 图片模式按遮罩颜色反色（黑遮罩→浅图标，白遮罩→深图标），纯色模式沿用配色图标色。 */
+    private int currentIconColor() {
+        if (mode == Prefs.MODE_IMAGE) {
+            return maskBlack ? 0xFFF2F3F5 : 0xFF202225;
+        }
+        return iconColor;
     }
 
     private void drawIcon(Canvas canvas, float cx, float cy, float r) {

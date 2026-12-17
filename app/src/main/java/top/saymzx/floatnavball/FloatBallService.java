@@ -872,6 +872,12 @@ public class FloatBallService extends Service
         joystickView = new top.saymzx.floatnavball.view.JoystickView(this);
         int[] colors = Prefs.ballColors(Prefs.getBallColorIndex(this));
         joystickView.setColors(colors[0], colors[1]);
+        // 摇杆头外观与球本体一致：纯色 / 自定义背景图 + 遮罩
+        joystickView.setAppearance(
+                Prefs.getBallMode(this),
+                Prefs.getBallImage(this),
+                Prefs.getMask(this, Prefs.KEY_MASK_BALL),
+                Prefs.getMaskColor(this, Prefs.KEY_MASK_COLOR_BALL) == Prefs.MASK_BLACK);
         // 底盘中心 = 球中心（屏幕渲染坐标）
         float centerX = gestureBaseX + ballSizePx / 2f;
         float centerY = gestureBaseY + ballSizePx / 2f;
