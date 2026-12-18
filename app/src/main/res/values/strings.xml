@@ -248,4 +248,13 @@
     <string name="tilt_flip_x">左右反转</string>
     <string name="tilt_flip_y">上下反转</string>
     <string name="tilt_tip">用法：先把手机拿平（接近水平约 0.4 秒，会轻震一下提示就绪），再慢慢朝想要的方向倾斜，球会跟着持续移动；拿平就停。倾斜太猛或角度太大不会触发，避免平时用手机误触。</string>
+
+    <!-- 图标风格（外观设置里） -->
+    <string name="icon_style_title">图标风格</string>
+    <string name="icon_style_current">当前风格</string>
+    <string name="icon_style_hint">全 App 统一：球菜单、侧面板快键、动作图标一起切换</string>
+    <string name="icon_style_classic">简约描边</string>
+    <string name="icon_style_lucide">Lucide</string>
+    <string name="icon_style_phosphor">Phosphor</string>
+    <string name="icon_style_material">Material</string>
 </resources>

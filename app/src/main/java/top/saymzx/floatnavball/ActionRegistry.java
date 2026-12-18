@@ -45,13 +45,15 @@ public final class ActionRegistry {
         public final String id;
         public final int nameRes;
         public final int iconRes;
+        public final String iconKey;   // 逻辑图标名，供图标风格切换时按当前套解析
         public final int minApi;      // 0 = 无门槛
         public final boolean system;  // true=系统全局动作, false=应用内动作
 
-        Action(String id, int nameRes, int iconRes, int minApi, boolean system) {
+        Action(String id, int nameRes, int iconRes, String iconKey, int minApi, boolean system) {
             this.id = id;
             this.nameRes = nameRes;
             this.iconRes = iconRes;
+            this.iconKey = iconKey;
             this.minApi = minApi;
             this.system = system;
         }
@@ -62,23 +64,29 @@ public final class ActionRegistry {
     }
 
     private static final List<Action> ALL = Arrays.asList(
-            new Action(A_BACK, R.string.action_back, R.drawable.ic_back, 18, true),
-            new Action(A_HOME, R.string.action_home, R.drawable.ic_home, 18, true),
-            new Action(A_RECENTS, R.string.action_recents, R.drawable.ic_recents, 18, true),
-            new Action(A_NOTIFICATIONS, R.string.action_notifications, R.drawable.ic_shade, 18, true),
-            new Action(A_QUICK_SETTINGS, R.string.act_quick_settings, R.drawable.ic_shade, 18, true),
-            new Action(A_LOCK_SCREEN, R.string.act_lock_screen, R.drawable.ic_lock, 28, true),
-            new Action(A_POWER_DIALOG, R.string.act_power_dialog, R.drawable.ic_power, 28, true),
-            new Action(A_SCREENSHOT, R.string.act_screenshot, R.drawable.ic_screenshot, 34, true),
-            new Action(A_A11Y_SETTINGS, R.string.act_a11y_settings, R.drawable.ic_settings, 0, false),
-            new Action(A_A11Y_BUTTON_SETTINGS, R.string.act_a11y_button_settings, R.drawable.ic_settings, 0, false),
-            new Action(A_SIDE_PANEL, R.string.action_side_panel, R.drawable.ic_panel, 0, false),
-            new Action(A_OPEN_MENU, R.string.act_open_menu, R.drawable.ic_menu_lines, 0, false),
-            new Action(A_APP_SETTINGS, R.string.act_app_settings, R.drawable.ic_settings, 0, false),
-            new Action(A_LAUNCH_APP, R.string.act_launch_app, R.drawable.ic_home, 0, false),
-            new Action(A_TORCH, R.string.act_torch, R.drawable.ic_torch, 0, false),
-            new Action(A_VOLUME, R.string.act_volume, R.drawable.ic_volume, 0, false)
+            new Action(A_BACK, R.string.action_back, R.drawable.ic_back, "back", 18, true),
+            new Action(A_HOME, R.string.action_home, R.drawable.ic_home, "home", 18, true),
+            new Action(A_RECENTS, R.string.action_recents, R.drawable.ic_recents, "recents", 18, true),
+            new Action(A_NOTIFICATIONS, R.string.action_notifications, R.drawable.ic_shade, "shade", 18, true),
+            new Action(A_QUICK_SETTINGS, R.string.act_quick_settings, R.drawable.ic_shade, "shade", 18, true),
+            new Action(A_LOCK_SCREEN, R.string.act_lock_screen, R.drawable.ic_lock, "lock", 28, true),
+            new Action(A_POWER_DIALOG, R.string.act_power_dialog, R.drawable.ic_power, "power", 28, true),
+            new Action(A_SCREENSHOT, R.string.act_screenshot, R.drawable.ic_screenshot, "screenshot", 34, true),
+            new Action(A_A11Y_SETTINGS, R.string.act_a11y_settings, R.drawable.ic_settings, "settings", 0, false),
+            new Action(A_A11Y_BUTTON_SETTINGS, R.string.act_a11y_button_settings, R.drawable.ic_settings, "settings", 0, false),
+            new Action(A_SIDE_PANEL, R.string.action_side_panel, R.drawable.ic_panel, "panel", 0, false),
+            new Action(A_OPEN_MENU, R.string.act_open_menu, R.drawable.ic_menu_lines, "menu_lines", 0, false),
+            new Action(A_APP_SETTINGS, R.string.act_app_settings, R.drawable.ic_settings, "settings", 0, false),
+            new Action(A_LAUNCH_APP, R.string.act_launch_app, R.drawable.ic_home, "home", 0, false),
+            new Action(A_TORCH, R.string.act_torch, R.drawable.ic_torch, "torch", 0, false),
+            new Action(A_VOLUME, R.string.act_volume, R.drawable.ic_volume, "volume", 0, false)
     );
+
+    /** 当前图标风格下该动作的图标资源。 */
+    public static int iconRes(Context ctx, Action action) {
+        if (action == null) return R.drawable.ic_settings;
+        return IconSet.resolve(ctx, action.iconKey);
+    }
 
     private ActionRegistry() {}
 

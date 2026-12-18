@@ -600,6 +600,15 @@ public final class Prefs {
         get(ctx).edit().putInt(KEY_TILT_STRENGTH, clampInt(v, 0, 100)).apply();
     }
 
+    // ---------------------------------------------------------------- 图标风格（全 App 统一）
+    public static final String KEY_ICON_STYLE = "icon_style";
+    public static int getIconStyle(Context ctx) {
+        return clampInt(get(ctx).getInt(KEY_ICON_STYLE, 0), 0, 3);
+    }
+    public static void setIconStyle(Context ctx, int style) {
+        get(ctx).edit().putInt(KEY_ICON_STYLE, clampInt(style, 0, 3)).apply();
+    }
+
     private static int clampInt(int v, int lo, int hi) {
         return Math.max(lo, Math.min(hi, v));
     }

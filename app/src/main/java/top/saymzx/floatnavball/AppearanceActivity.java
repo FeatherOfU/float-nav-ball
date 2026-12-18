@@ -3,11 +3,14 @@ package top.saymzx.floatnavball;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.MediaStore;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -83,6 +86,109 @@ public class AppearanceActivity extends AppCompatActivity {
         } else {
             buildSolidTab();
         }
+
+        // 图标风格：两个页签下都显示，全 App 统一生效
+        buildIconStyleCard();
+    }
+
+    // 横向小卡行，切换风格时只重建它，不重建整页
+    private LinearLayout styleCardsRow;
+
+    private void buildIconStyleCard() {
+        LinearLayout body = newCard(R.string.icon_style_title, 0);
+        TextView hint = new TextView(this);
+        hint.setText(R.string.icon_style_hint);
+        hint.setTextColor(getResources().getColor(R.color.text_tertiary));
+        hint.setTextSize(12);
+        hint.setPadding(0, (int) dp(4), 0, (int) dp(10));
+        body.addView(hint);
+
+        HorizontalScrollView hsv = new HorizontalScrollView(this);
+        hsv.setHorizontalScrollBarEnabled(false);
+        styleCardsRow = new LinearLayout(this);
+        styleCardsRow.setOrientation(LinearLayout.HORIZONTAL);
+        hsv.addView(styleCardsRow, new HorizontalScrollView.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        body.addView(hsv);
+
+        fillStyleCards();
+        container.addView(newCardView(body));
+    }
+
+    /** 填充四张风格小卡（图标缩略 + 名称，选中高亮）。 */
+    private void fillStyleCards() {
+        styleCardsRow.removeAllViews();
+        final int current = Prefs.getIconStyle(this);
+        for (int style = 0; style < 4; style++) {
+            styleCardsRow.addView(buildStyleCard(style, style == current));
+        }
+    }
+
+    private android.view.View buildStyleCard(final int style, boolean selected) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
+        int cardW = (int) dp(92);
+        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(cardW, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cardLp.rightMargin = (int) dp(10);
+        card.setLayoutParams(cardLp);
+        card.setPadding((int) dp(8), (int) dp(10), (int) dp(8), (int) dp(10));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(12));
+        if (selected) {
+            bg.setColor(getResources().getColor(R.color.card_bg));
+            bg.setStroke((int) dp(2), getResources().getColor(R.color.text_secondary));
+        } else {
+            bg.setColor(getResources().getColor(R.color.card_stroke));
+            bg.setStroke(0, 0);
+        }
+        card.setBackground(bg);
+
+        // 三个真实图标缩略
+        LinearLayout thumbs = new LinearLayout(this);
+        thumbs.setOrientation(LinearLayout.HORIZONTAL);
+        thumbs.setGravity(Gravity.CENTER);
+        String[] keys = {"home", "screenshot", "settings"};
+        for (String key : keys) {
+            ImageView iv = new ImageView(this);
+            iv.setImageResource(IconSet.resolveForStyle(this, style, key));
+            int box = (int) dp(22);
+            iv.setLayoutParams(new LinearLayout.LayoutParams(box, box));
+            iv.setPadding((int) dp(3), (int) dp(3), (int) dp(3), (int) dp(3));
+            iv.setBackground(ContextCompat.getDrawable(this, R.drawable.ic_style_thumb_bg));
+            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) iv.getLayoutParams();
+            lp.rightMargin = (int) dp(3);
+            iv.setLayoutParams(lp);
+            thumbs.addView(iv);
+        }
+        card.addView(thumbs);
+
+        TextView name = new TextView(this);
+        name.setText(IconSet.labelRes(style));
+        name.setTextColor(getResources().getColor(R.color.text_primary));
+        name.setTextSize(12);
+        name.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        nlp.topMargin = (int) dp(8);
+        name.setLayoutParams(nlp);
+        card.addView(name);
+
+        card.setOnClickListener(v -> {
+            if (Prefs.getIconStyle(this) == style) return;
+            Prefs.setIconStyle(this, style);
+            notifyIconStyleChanged();
+            fillStyleCards();
+        });
+        return card;
+    }
+
+    /** 通知悬浮球服务重建菜单/面板图标（图标风格实时生效）。 */
+    private void notifyIconStyleChanged() {
+        if (!Prefs.isEnabled(this)) return;
+        Intent i = new Intent(this, FloatBallService.class);
+        i.setAction(FloatBallService.ACTION_REFRESH_ICONS);
+        ContextCompat.startForegroundService(this, i);
     }
 
     private MaterialButton tabButton(int label, boolean selected) {

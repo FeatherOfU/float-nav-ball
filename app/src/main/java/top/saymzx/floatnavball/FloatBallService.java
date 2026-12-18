@@ -104,6 +104,7 @@ public class FloatBallService extends Service
     public static final String ACTION_PREVIEW_SHOW = "top.saymzx.floatnavball.PREVIEW_SHOW";
     public static final String ACTION_PREVIEW_HIDE = "top.saymzx.floatnavball.PREVIEW_HIDE";
     public static final String ACTION_PREVIEW_REFRESH = "top.saymzx.floatnavball.PREVIEW_REFRESH";
+    public static final String ACTION_REFRESH_ICONS = "top.saymzx.floatnavball.REFRESH_ICONS";
     public static final String EXTRA_PREVIEW_KIND = "preview_kind";
 
     // 拖滑条时的真实元素预览：临时把已有元素显示到原位并设为非触摸，松手恢复
@@ -359,6 +360,12 @@ public class FloatBallService extends Service
         if (intent != null && ACTION_PREVIEW_REFRESH.equals(intent.getAction())) {
             String kind = intent.getStringExtra(EXTRA_PREVIEW_KIND);
             refreshPreview(kind);
+            return START_STICKY;
+        }
+        if (intent != null && ACTION_REFRESH_ICONS.equals(intent.getAction())) {
+            // 图标风格变了：关掉当前菜单/面板，下次打开即用新图标
+            if (menuOpen) removeMenu();
+            if (panelOpen) closeSidePanel(false);
             return START_STICKY;
         }
 
@@ -974,6 +981,8 @@ public class FloatBallService extends Service
         float baseR = ballSizePx * 0.75f; // 底盘比球略大
         joystickView.setBase(centerX, centerY, baseR);
         joystickView.setAppear(0f);
+        // 初始（摇杆头在中间）：显示"不滑松手"绑的动作图标
+        joystickView.setActionIcon(actionIconKeyForDir(GESTURE_HOME));
 
         joystickParams = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
@@ -1060,7 +1069,11 @@ public class FloatBallService extends Service
             snappedDir = -1;
         }
 
-        if (joystickView != null) joystickView.setKnob(nx, ny);
+        if (joystickView != null) {
+            joystickView.setKnob(nx, ny);
+            // 摇杆头图标 = 当前方向松手将执行的动作（用实际松手判定，所见即所得）
+            joystickView.setActionIcon(actionIconKeyForDir(gestureDirFromDelta(dx, dy)));
+        }
         return pastDead;
     }
 
@@ -1083,25 +1096,39 @@ public class FloatBallService extends Service
         if (gestureFired) return;
         gestureFired = true;
         vibrate(12); // 松手触发的即时确认（此时球隐藏，用震动反馈）
+        runAction(Prefs.getGestureAction(this, prefKeyForGesture(gestureDirFromDelta(dx, dy))));
+    }
+
+    /** 松手方向判定（图标预览与实际触发共用，保证所见即所得）。 */
+    private int gestureDirFromDelta(float dx, float dy) {
         float dead = dp(GESTURE_DEADZONE_DP);
-        int action = -1;
         if (Math.abs(dx) >= dead && Math.abs(dx) > Math.abs(dy)) {
-            action = dx > 0 ? GESTURE_RIGHT : GESTURE_LEFT;
-        } else if (Math.abs(dy) >= dead) {
-            action = dy > 0 ? GESTURE_DOWN : GESTURE_UP;
-        } else {
-            action = GESTURE_HOME; // 长按不滑，松手 = 回主页
+            return dx > 0 ? GESTURE_RIGHT : GESTURE_LEFT;
         }
-        String key;
-        switch (action) {
-            case GESTURE_UP:    key = Prefs.KEY_GESTURE_UP; break;
-            case GESTURE_DOWN:  key = Prefs.KEY_GESTURE_DOWN; break;
-            case GESTURE_LEFT:  key = Prefs.KEY_GESTURE_LEFT; break;
-            case GESTURE_RIGHT: key = Prefs.KEY_GESTURE_RIGHT; break;
+        if (Math.abs(dy) >= dead) {
+            return dy > 0 ? GESTURE_DOWN : GESTURE_UP;
+        }
+        return GESTURE_HOME; // 长按不滑
+    }
+
+    private String prefKeyForGesture(int dir) {
+        switch (dir) {
+            case GESTURE_UP:    return Prefs.KEY_GESTURE_UP;
+            case GESTURE_DOWN:  return Prefs.KEY_GESTURE_DOWN;
+            case GESTURE_LEFT:  return Prefs.KEY_GESTURE_LEFT;
+            case GESTURE_RIGHT: return Prefs.KEY_GESTURE_RIGHT;
             case GESTURE_HOME:
-            default:            key = Prefs.KEY_GESTURE_NO_MOVE; break;
+            default:            return Prefs.KEY_GESTURE_NO_MOVE;
         }
-        runAction(Prefs.getGestureAction(this, key));
+    }
+
+    /** 当前方向松手将执行的动作 iconKey；未绑定(A_NONE)返回 null。 */
+    private String actionIconKeyForDir(int dir) {
+        String binding = Prefs.getGestureAction(this, prefKeyForGesture(dir));
+        String actionId = ActionRegistry.actionIdOf(binding);
+        if (actionId == null || actionId.isEmpty()) return null; // A_NONE
+        ActionRegistry.Action action = ActionRegistry.find(actionId);
+        return action != null ? action.iconKey : null;
     }
 
     private static final int GESTURE_UP = 0;
@@ -2122,7 +2149,7 @@ public class FloatBallService extends Service
             ActionRegistry.Action action = ActionRegistry.find(actionId);
             if (action == null || !action.available()) continue; // 跳过无效/当前系统不支持的动作
             final String itemBinding = binding;
-            itemsBox.addView(makeMenuItem(action.iconRes,
+            itemsBox.addView(makeMenuItem(ActionRegistry.iconRes(this, action),
                     ActionRegistry.name(this, binding),
                     () -> runAction(itemBinding)));
         }
@@ -2398,14 +2425,14 @@ public class FloatBallService extends Service
 
         // 顶部固定常驻：四个快键
         if (Build.VERSION.SDK_INT >= 28) {
-            strip.addView(makePanelRow(R.drawable.ic_screenshot,
+            strip.addView(makePanelRow(IconSet.resolve(this, "screenshot"),
                     () -> performGlobalNav(AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT)));
-            strip.addView(makePanelRow(R.drawable.ic_lock,
+            strip.addView(makePanelRow(IconSet.resolve(this, "lock"),
                     () -> performGlobalNav(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)));
         }
-        strip.addView(makePanelRow(R.drawable.ic_power,
+        strip.addView(makePanelRow(IconSet.resolve(this, "power"),
                 () -> performGlobalNav(AccessibilityService.GLOBAL_ACTION_POWER_DIALOG)));
-        strip.addView(makePanelRow(R.drawable.ic_settings, this::launchSystemSettings));
+        strip.addView(makePanelRow(IconSet.resolve(this, "settings"), this::launchSystemSettings));
         strip.addView(makePanelDivider());
 
         // 下方可滚动应用列（滑动只发生在应用区）
@@ -2533,7 +2560,7 @@ public class FloatBallService extends Service
         try {
             icon = getPackageManager().getApplicationIcon(pkg);
         } catch (Throwable t) {
-            icon = ContextCompat.getDrawable(this, R.drawable.ic_settings);
+            icon = ContextCompat.getDrawable(this, IconSet.resolve(this, "settings"));
         }
         final Drawable launchIcon = icon;
         return makePanelRowBase(

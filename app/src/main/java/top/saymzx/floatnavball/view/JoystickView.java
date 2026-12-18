@@ -5,8 +5,14 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffColorFilter;
+import android.graphics.drawable.Drawable;
 import android.view.View;
 
+import androidx.core.content.ContextCompat;
+
+import top.saymzx.floatnavball.IconSet;
 import top.saymzx.floatnavball.ImageLoader;
 import top.saymzx.floatnavball.Prefs;
 
@@ -41,6 +47,11 @@ public class JoystickView extends View {
     private float knobDx, knobDy;
     // 出现动画进度 0..1（淡入 + 底盘从小到大）
     private float appear = 0f;
+
+    // 摇杆头图标：当前方向松手将执行的动作图标（null=画三条横线）
+    private String actionIconKey;
+    private Bitmap actionIconBitmap;
+    private String cachedIconKey;   // 缓存命中判断：iconKey 不变则复用 bitmap
 
     public JoystickView(Context context) {
         super(context);
@@ -80,6 +91,44 @@ public class JoystickView extends View {
     public void setKnob(float dx, float dy) {
         this.knobDx = dx;
         this.knobDy = dy;
+        invalidate();
+    }
+
+    /** 设置摇杆头图标（当前方向松手将执行的动作）；iconKey 为 null/空则画三条横线。 */
+    public void setActionIcon(String iconKey) {
+        String key = (iconKey == null || iconKey.isEmpty()) ? null : iconKey;
+        if (key == null) {
+            if (actionIconKey == null) return;
+            actionIconKey = null;
+            actionIconBitmap = null;
+            invalidate();
+            return;
+        }
+        if (key.equals(cachedIconKey) && actionIconBitmap != null) {
+            // 同一个图标，复用 bitmap
+            if (!key.equals(actionIconKey)) {
+                actionIconKey = key;
+                invalidate();
+            }
+            return;
+        }
+        // 按当前图标风格解析 drawable，转成 Bitmap 缓存
+        try {
+            int resId = IconSet.resolve(getContext(), key);
+            Drawable d = ContextCompat.getDrawable(getContext(), resId);
+            if (d != null) {
+                int size = (int) dp(48);
+                Bitmap bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+                Canvas c = new Canvas(bmp);
+                d.setBounds(0, 0, size, size);
+                d.draw(c);
+                actionIconBitmap = bmp;
+                cachedIconKey = key;
+            }
+        } catch (Throwable ignored) {
+            actionIconBitmap = null;
+        }
+        actionIconKey = key;
         invalidate();
     }
 
@@ -136,6 +185,20 @@ public class JoystickView extends View {
     }
 
     private void drawIcon(Canvas canvas, float cx, float cy, float r) {
+        if (actionIconKey != null && actionIconBitmap != null) {
+            // 动作图标：染色成当前图标色，居中画在摇杆头
+            float iconSize = r * 1.0f;
+            android.graphics.RectF dst = new android.graphics.RectF(
+                    cx - iconSize / 2f, cy - iconSize / 2f,
+                    cx + iconSize / 2f, cy + iconSize / 2f);
+            // iconPaint 当前颜色已带 appear 的 alpha，直接用它染色，淡入一致
+            iconPaint.setColorFilter(new PorterDuffColorFilter(
+                    iconPaint.getColor(), PorterDuff.Mode.SRC_IN));
+            canvas.drawBitmap(actionIconBitmap, null, dst, iconPaint);
+            iconPaint.setColorFilter(null);
+            return;
+        }
+        // 默认：三条横线
         float lineW = r * 0.78f;
         float lineH = Math.max(dp(1.6f), r * 0.10f);
         float gap = r * 0.26f;
