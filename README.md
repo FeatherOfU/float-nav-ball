@@ -37,7 +37,7 @@ Android 的返回、主页、多任务依赖系统对屏幕**边缘条带**的�
 
 <p align="center">
   <img src="screenshots/ball-menu.jpg" alt="单点菜单" width="220">
-  <img src="screenshots/gesture-joystick.jpg" alt="手势摇杆" width="220">
+  <img src="screenshots/gesture-fourdir.gif" alt="四向手势" width="220">
 </p>
 
 ### 动作库与自定义
@@ -64,6 +64,7 @@ Android 的返回、主页、多任务依赖系统对屏幕**边缘条带**的�
 
 <p align="center">
   <img src="screenshots/side-panel.jpg" alt="侧面板展开效果" width="280">
+  <img src="screenshots/panel-edit-apps.gif" alt="面板增删应用" width="280">
   <img src="screenshots/07-panel-layout.jpg" alt="面板布局与快捷选项" width="280">
 </p>
 
@@ -72,9 +73,7 @@ Android 的返回、主页、多任务依赖系统对屏幕**边缘条带**的�
 球拖到左右边缘会半隐藏，拖到底部则彻底隐藏，点按召回点唤回。左右边缘行为可独立选择「半隐藏」或「召回点」。球停在底部附近无交互会自动回睡。
 
 <p align="center">
-  <img src="screenshots/ball-normal.jpg" alt="正常状态" width="160">
-  <img src="screenshots/ball-edge-hidden.jpg" alt="边缘半隐藏" width="160">
-  <img src="screenshots/recall-dot.jpg" alt="召回点" width="160">
+  <img src="screenshots/edge-recall.gif" alt="边缘半隐藏与召回" width="300">
 </p>
 
 ### 外观设置
@@ -104,6 +103,10 @@ Android 的返回、主页、多任务依赖系统对屏幕**边缘条带**的�
 - 拖动带惯性滑行与边界回弹，动画对齐 vsync，高刷屏更顺滑
 - 按压行底色高亮，菜单展开收起有过渡动画
 - 顶部守卫：球避开状态栏 / 通知栏触摸带区（系统窗口层级高于悬浮窗）
+
+<p align="center">
+  <img src="screenshots/panel-live-preview.gif" alt="面板调节实时预览" width="300">
+</p>
 
 ### 其他
 
