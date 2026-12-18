@@ -2645,7 +2645,7 @@ public class FloatBallService extends Service
                     } catch (Throwable t) {
                         Toast.makeText(this, R.string.launch_fail, Toast.LENGTH_SHORT).show();
                     }
-                }, false);
+                }, false, 1f);
     }
 
     /** 按保存顺序填充面板应用列；末尾加「编辑」入口。编辑态下每行带删除角标 + 可拖动。 */
@@ -2681,10 +2681,21 @@ public class FloatBallService extends Service
             }
             pendingAddPkg = null;
             // 普通态末尾「编辑」入口（不关面板，直接进入编辑态）
-            panelAppCol.addView(makePanelRowNoClose(IconSet.resolve(this, "edit"), this::enterPanelEditMode));
+            panelAppCol.addView(makePanelRowNoClose(IconSet.resolve(this, "edit"),
+                    this::enterPanelEditMode, panelEditIconScale()));
         }
         // 重建后重新应用图标反色（否则新增的 add/edit 图标不带 tint，白底上显示成白色）
         applyPanelStyle();
+    }
+
+    /** 编辑入口铅笔图标比加号画得大，按风格缩放到与「+」视觉一致（不动官方 drawable）。 */
+    private float panelEditIconScale() {
+        switch (Prefs.getIconStyle(this)) {
+            case IconSet.STYLE_LUCIDE:   return 0.74f;
+            case IconSet.STYLE_PHOSPHOR: return 0.88f;
+            case IconSet.STYLE_MATERIAL: return 0.79f;
+            default:                     return 0.87f; // 自绘
+        }
     }
 
     /** 面板应用的有序条目：先按 panel_apps_order，未记录的按应用名顺序追加。 */
@@ -2796,6 +2807,9 @@ public class FloatBallService extends Service
             if (!longPressScheduled[0] || dragging[0]) return;
             dragging[0] = true;
             longPressScheduled[0] = false;
+            // 只有真正长按进入拖拽后，才禁止 ScrollView 拦截；否则编辑态下列表无法滚动
+            ViewGroup p = (ViewGroup) row.getParent();
+            if (p != null) p.requestDisallowInterceptTouchEvent(true);
             dragLastRawY = downRawY[0]; // 初始化手指位置
             row.setElevation(dp(8));
             row.animate().scaleX(1.12f).scaleY(1.12f).setDuration(120).start();
@@ -2818,8 +2832,6 @@ public class FloatBallService extends Service
                     targetIndex[0] = panelAppCol != null ? panelAppCol.indexOfChild(row) : -1;
                     longPressScheduled[0] = true;
                     dragHandler.postDelayed(startDrag[0], 300); // 长按门槛
-                    ViewGroup p = (ViewGroup) v.getParent();
-                    if (p != null) p.requestDisallowInterceptTouchEvent(true);
                     return true;
                 case MotionEvent.ACTION_MOVE:
                     float dy = ev.getRawY() - downRawY[0];
@@ -3069,16 +3081,21 @@ public class FloatBallService extends Service
     /** 面板行（点击后先收起面板，再执行动作）——快键、编辑入口用。 */
     private View makePanelRow(int iconRes, Runnable onClick) {
         return makePanelRowBase(ContextCompat.getDrawable(this, iconRes),
-                () -> { closeSidePanel(); onClick.run(); }, true);
+                () -> { closeSidePanel(); onClick.run(); }, true, 1f);
     }
 
     /** 面板行（点击不收起面板）——编辑态「+」等用。 */
     private View makePanelRowNoClose(int iconRes, Runnable onClick) {
-        return makePanelRowBase(ContextCompat.getDrawable(this, iconRes), onClick, true);
+        return makePanelRowBase(ContextCompat.getDrawable(this, iconRes), onClick, true, 1f);
+    }
+
+    /** 面板行（点击不收起面板，图标可单独缩放）——普通态「编辑」入口用。 */
+    private View makePanelRowNoClose(int iconRes, Runnable onClick, float iconScale) {
+        return makePanelRowBase(ContextCompat.getDrawable(this, iconRes), onClick, true, iconScale);
     }
 
     /** 极简风：面板行只放图标，不带文字。 */
-    private View makePanelRowBase(Drawable icon, Runnable onClick, boolean tint) {
+    private View makePanelRowBase(Drawable icon, Runnable onClick, boolean tint, float iconScale) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.VERTICAL);
         row.setGravity(Gravity.CENTER);
@@ -3092,6 +3109,8 @@ public class FloatBallService extends Service
         ImageView iconView = new ImageView(this);
         int box = (int) dp(24 * panelScale);
         iconView.setImageDrawable(icon);
+        iconView.setScaleX(iconScale);
+        iconView.setScaleY(iconScale);
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(box, box);
         row.addView(iconView, ilp);
         if (tint) quickIconViews.add(iconView); // 快键图标随面板底色反色
