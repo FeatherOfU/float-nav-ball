@@ -52,6 +52,7 @@ public class JoystickView extends View {
     private String actionIconKey;
     private Bitmap actionIconBitmap;
     private String cachedIconKey;   // 缓存命中判断：iconKey 不变则复用 bitmap
+    private boolean cancelMode = false; // 转满一圈回中心：显示红叉提示"松手取消"
 
     public JoystickView(Context context) {
         super(context);
@@ -132,6 +133,13 @@ public class JoystickView extends View {
         invalidate();
     }
 
+    /** 切换"松手取消"红叉提示。 */
+    public void setCancelMode(boolean on) {
+        if (cancelMode == on) return;
+        cancelMode = on;
+        invalidate();
+    }
+
     public void setAppear(float p) {
         this.appear = Math.max(0f, Math.min(1f, p));
         invalidate();
@@ -185,6 +193,18 @@ public class JoystickView extends View {
     }
 
     private void drawIcon(Canvas canvas, float cx, float cy, float r) {
+        if (cancelMode) {
+            // 红叉：自绘，固定红色，不跟图标风格
+            Paint xp = new Paint(Paint.ANTI_ALIAS_FLAG);
+            xp.setStyle(Paint.Style.STROKE);
+            xp.setColor(0xFFFF453A);
+            xp.setStrokeWidth(Math.max(dp(2.5f), r * 0.18f));
+            xp.setStrokeCap(Paint.Cap.ROUND);
+            float d = r * 0.30f;
+            canvas.drawLine(cx - d, cy - d, cx + d, cy + d, xp);
+            canvas.drawLine(cx + d, cy - d, cx - d, cy + d, xp);
+            return;
+        }
         if (actionIconKey != null && actionIconBitmap != null) {
             // 动作图标：染色成当前图标色，居中画在摇杆头
             float iconSize = r * 1.0f;

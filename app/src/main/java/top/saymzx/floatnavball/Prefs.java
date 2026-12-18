@@ -3,8 +3,10 @@ package top.saymzx.floatnavball;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -113,6 +115,7 @@ public final class Prefs {
 
     // ---- 侧面板 ----
     public static final String KEY_PANEL_APPS = "panel_apps";
+    public static final String KEY_PANEL_APPS_ORDER = "panel_apps_order"; // 逗号分隔 pkg，决定面板顺序
 
     public static Set<String> getPanelApps(Context ctx) {
         return new HashSet<>(get(ctx).getStringSet(KEY_PANEL_APPS, Collections.emptySet()));
@@ -120,6 +123,31 @@ public final class Prefs {
 
     public static void setPanelApps(Context ctx, Set<String> set) {
         get(ctx).edit().putStringSet(KEY_PANEL_APPS, set).apply();
+    }
+
+    /** 面板应用顺序（pkg 列表）；保持已保存的顺序，新增的追加到末尾。 */
+    public static List<String> getPanelAppsOrder(Context ctx) {
+        String csv = get(ctx).getString(KEY_PANEL_APPS_ORDER, "");
+        List<String> out = new ArrayList<>();
+        if (csv != null && !csv.isEmpty()) {
+            for (String s : csv.split(",")) {
+                if (!s.trim().isEmpty() && !out.contains(s.trim())) out.add(s.trim());
+            }
+        }
+        return out;
+    }
+
+    /** 保存面板应用顺序（同时同步 Set，保证两处一致）。 */
+    public static void setPanelAppsOrder(Context ctx, List<String> order) {
+        StringBuilder sb = new StringBuilder();
+        for (String pkg : order) {
+            if (sb.length() > 0) sb.append(',');
+            sb.append(pkg);
+        }
+        get(ctx).edit()
+                .putString(KEY_PANEL_APPS_ORDER, sb.toString())
+                .putStringSet(KEY_PANEL_APPS, new HashSet<>(order))
+                .apply();
     }
 
     public static final String KEY_PANEL_COLOR = "panel_color";

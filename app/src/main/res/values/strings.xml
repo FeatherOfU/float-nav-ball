@@ -257,4 +257,10 @@
     <string name="icon_style_lucide">Lucide</string>
     <string name="icon_style_phosphor">Phosphor</string>
     <string name="icon_style_material">Material</string>
+
+    <!-- 面板编辑模式 -->
+    <string name="panel_edit_done">完成</string>
+    <string name="panel_add_app">添加应用</string>
+    <string name="panel_add_app_search">搜索应用</string>
+    <string name="panel_add_app_added">已添加：%1$s</string>
 </resources>

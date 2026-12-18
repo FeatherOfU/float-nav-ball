@@ -6,9 +6,17 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffColorFilter;
+import android.graphics.drawable.Drawable;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.AttributeSet;
 import android.view.View;
 
+import androidx.core.content.ContextCompat;
+
+import top.saymzx.floatnavball.IconSet;
 import top.saymzx.floatnavball.ImageLoader;
 import top.saymzx.floatnavball.Prefs;
 
@@ -36,6 +44,14 @@ public class NavBallView extends View {
     private boolean gestureArmed = false;
     private float knobDx = 0f, knobDy = 0f;
     private float baseRadiusRatio = 1f / 3f;
+
+    // 单击/双击触发动作后短暂显示的图标（到点恢复三横）
+    private Bitmap tempIconBitmap;
+    private final Handler tempIconHandler = new Handler(Looper.getMainLooper());
+    private final Runnable tempIconClear = () -> {
+        tempIconBitmap = null;
+        invalidate();
+    };
 
     public NavBallView(Context context) { super(context); init(); }
     public NavBallView(Context context, AttributeSet attrs) { super(context, attrs); init(); }
@@ -79,6 +95,32 @@ public class NavBallView extends View {
         if (v == holdProgress) return;
         holdProgress = v;
         invalidate();
+    }
+
+    /** 短暂显示某逻辑图标（当前图标风格），durationMs 后恢复三横。 */
+    public void showTempIcon(String iconKey, int durationMs) {
+        tempIconHandler.removeCallbacks(tempIconClear);
+        if (iconKey == null || iconKey.isEmpty()) {
+            tempIconBitmap = null;
+            invalidate();
+            return;
+        }
+        try {
+            int resId = IconSet.resolve(getContext(), iconKey);
+            Drawable d = ContextCompat.getDrawable(getContext(), resId);
+            if (d != null) {
+                int size = (int) dp(48);
+                Bitmap bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+                Canvas c = new Canvas(bmp);
+                d.setBounds(0, 0, size, size);
+                d.draw(c);
+                tempIconBitmap = bmp;
+                invalidate();
+            }
+        } catch (Throwable ignored) {
+            tempIconBitmap = null;
+        }
+        tempIconHandler.postDelayed(tempIconClear, durationMs);
     }
 
     public void setGestureState(boolean armed, float dx, float dy, float maxKnob) {
@@ -180,6 +222,16 @@ public class NavBallView extends View {
     }
 
     private void drawIcon(Canvas canvas, float cx, float cy, float r) {
+        if (tempIconBitmap != null) {
+            float size = r * 1.0f;
+            android.graphics.RectF dst = new android.graphics.RectF(
+                    cx - size / 2f, cy - size / 2f, cx + size / 2f, cy + size / 2f);
+            iconPaint.setColorFilter(new PorterDuffColorFilter(
+                    currentIconColor(), PorterDuff.Mode.SRC_IN));
+            canvas.drawBitmap(tempIconBitmap, null, dst, iconPaint);
+            iconPaint.setColorFilter(null);
+            return;
+        }
         float lineW = r * 0.78f;
         float lineH = Math.max(dp(1.6f), r * 0.10f);
         float gap = r * 0.26f;

@@ -194,13 +194,28 @@ public class FloatBallService extends Service
     private float gestureBaseX, gestureBaseY;              // 摇杆底盘中心（原球中心，渲染坐标）
     private boolean gestureFired = false;                  // 本次手势是否已触发动作
     private int snappedDir = -1;                           // 当前吸附方向（-1=无），用于换方向时轻震动
+    // 摇杆画圈取消：累计旋转角度（顺逆都算），≥360° 且回中心→红叉提示，松手取消
+    private float joystickSpinAccum = 0f;
+    private float joystickLastAngle = 0f;
+    private boolean joystickHasAngle = false;
+    private boolean joystickSpinDone = false;
     private boolean doubleTapPending = false;              // 双击判定：等待第二击
     private final Handler doubleTapHandler = new Handler(Looper.getMainLooper());
     private final Runnable doubleTapTimeout = () -> {
         doubleTapPending = false;
         // 250ms 内没有第二击 => 判定为单击；若单击绑定了动作则执行
-        runAction(Prefs.getGestureAction(this, Prefs.KEY_GESTURE_SINGLE));
+        String binding = Prefs.getGestureAction(this, Prefs.KEY_GESTURE_SINGLE);
+        showTapActionIcon(binding);
+        runAction(binding);
     };
+
+    /** 单击/双击触发后，球上短暂显示该动作的图标，900ms 后恢复三横。 */
+    private void showTapActionIcon(String binding) {
+        if (ballView == null) return;
+        String actionId = ActionRegistry.actionIdOf(binding);
+        ActionRegistry.Action action = ActionRegistry.find(actionId);
+        ballView.showTempIcon(action != null ? action.iconKey : null, 900);
+    }
 
     // 独立摇杆层：全屏透明窗口，绘制底盘+可偏移小球，避免改动球窗口尺寸导致的偏移
     private top.saymzx.floatnavball.view.JoystickView joystickView;
@@ -867,7 +882,14 @@ public class FloatBallService extends Service
                             // 摇杆态松手：按偏移方向触发手势
                             float dx = mapTouchX(event.getRawX()) - downRawX;
                             float dy = mapTouchY(event.getRawY()) - downRawY;
-                            fireGesture(dx, dy);
+                            float dead = dp(GESTURE_DEADZONE_DP);
+                            boolean atCenter = Math.max(Math.abs(dx), Math.abs(dy)) < dead;
+                            if (joystickSpinDone && atCenter) {
+                                // 画满一圈并回到中心松手 = 取消本次操作
+                                playTapFeedback(); // 取消的确认反馈
+                            } else {
+                                fireGesture(dx, dy);
+                            }
                             cancelGesture(); // 收起摇杆、窗口复原
                             gestureMode = false;
                             // ACTION_DOWN 取消过回睡；摇杆松手后也要重新排程，
@@ -948,6 +970,10 @@ public class FloatBallService extends Service
         gestureArmed = true;
         gestureFired = false;
         snappedDir = -1;
+        joystickSpinAccum = 0f;
+        joystickLastAngle = 0f;
+        joystickHasAngle = false;
+        joystickSpinDone = false;
         gestureBaseX = curBallX;
         gestureBaseY = curBallY;
         if (holdAnim != null) holdAnim.cancel();
@@ -1042,6 +1068,24 @@ public class FloatBallService extends Service
         }
 
         boolean pastDead = Math.max(Math.abs(dx), Math.abs(dy)) >= dead;
+
+        // 画圈追踪：只有手指离中心够远（超过死区）才累计角度，避免中心抖动乱算
+        if (len > dead) {
+            float angle = (float) Math.atan2(dy, dx); // -π..π
+            if (joystickHasAngle) {
+                float diff = angle - joystickLastAngle;
+                // 归一化到 -π..π，处理 ±180° 跨越
+                while (diff > Math.PI) diff -= 2 * Math.PI;
+                while (diff < -Math.PI) diff += 2 * Math.PI;
+                joystickSpinAccum += Math.abs(diff); // 顺逆都算
+                if (joystickSpinAccum >= 2 * Math.PI) joystickSpinDone = true;
+            }
+            joystickLastAngle = angle;
+            joystickHasAngle = true;
+        } else {
+            joystickHasAngle = false; // 回中心后重新开始算角度
+        }
+
         int dir = -1;
         if (pastDead && len > 0f) {
             // 与 fireGesture 一致的主导轴判定
@@ -1071,8 +1115,13 @@ public class FloatBallService extends Service
 
         if (joystickView != null) {
             joystickView.setKnob(nx, ny);
-            // 摇杆头图标 = 当前方向松手将执行的动作（用实际松手判定，所见即所得）
-            joystickView.setActionIcon(actionIconKeyForDir(gestureDirFromDelta(dx, dy)));
+            // 转满一圈且回到中心：显示红叉提示"松手取消"
+            boolean cancelReady = joystickSpinDone && !pastDead;
+            joystickView.setCancelMode(cancelReady);
+            if (!cancelReady) {
+                // 否则摇杆头图标 = 当前方向松手将执行的动作（所见即所得）
+                joystickView.setActionIcon(actionIconKeyForDir(gestureDirFromDelta(dx, dy)));
+            }
         }
         return pastDead;
     }
@@ -1184,6 +1233,11 @@ public class FloatBallService extends Service
             snappedDir = -1;
             restoreBallWindowFromJoystick();
         }
+        // 重置画圈取消状态
+        joystickSpinAccum = 0f;
+        joystickLastAngle = 0f;
+        joystickHasAngle = false;
+        joystickSpinDone = false;
     }
 
     private void handleBallTap() {
@@ -1200,7 +1254,9 @@ public class FloatBallService extends Service
                 doubleTapHandler.removeCallbacks(doubleTapTimeout);
                 doubleTapPending = false;
                 playTapFeedback(); // 双击成立的确认反馈
-                runAction(Prefs.getGestureAction(this, Prefs.KEY_GESTURE_DOUBLE));
+                String binding = Prefs.getGestureAction(this, Prefs.KEY_GESTURE_DOUBLE);
+                showTapActionIcon(binding);
+                runAction(binding);
             } else {
                 doubleTapPending = true;
                 doubleTapHandler.postDelayed(doubleTapTimeout, 250L);
@@ -2399,6 +2455,13 @@ public class FloatBallService extends Service
     private int panelPressColor = 0x22FFFFFF;
     private final List<ImageView> quickIconViews = new ArrayList<>();
     private boolean panelOpen = false;
+    private boolean panelEditMode = false;       // 面板应用列是否处于编辑态（增删排序）
+    private LinearLayout panelAppCol;            // 当前面板应用列容器（编辑态重建用）
+    private android.app.AlertDialog addDialog;   // 添加应用选择器
+    private String pendingAddPkg;                // 刚添加的应用 pkg，重建时播放大动画
+    private ScrollView panelScroll;              // 面板应用列滚动容器（拖动到边缘自动滚动用）
+    private final Handler dragHandler = new Handler(Looper.getMainLooper());
+    private Runnable dragAutoScroll;             // 拖拽边缘自动滚动循环
     private float panelScale = 1f; // 面板宽度相对基准 48dp 的缩放因子，图标/内边距/圆角统一绑定
 
     @Override
@@ -2412,7 +2475,10 @@ public class FloatBallService extends Service
         panelContainer = new FrameLayout(this);
         panelContainer.setBackgroundColor(Color.TRANSPARENT);
         panelContainer.setClickable(true);
-        panelContainer.setOnClickListener(v -> closeSidePanel()); // 点空白处收起
+        panelContainer.setOnClickListener(v -> {
+            if (panelEditMode) exitPanelEditMode(); // 编辑态点空白=完成编辑，不关面板
+            else closeSidePanel();
+        });
 
         strip = new LinearLayout(this);
         strip.setOrientation(LinearLayout.VERTICAL);
@@ -2436,19 +2502,16 @@ public class FloatBallService extends Service
         strip.addView(makePanelDivider());
 
         // 下方可滚动应用列（滑动只发生在应用区）
-        LinearLayout appCol = new LinearLayout(this);
-        appCol.setOrientation(LinearLayout.VERTICAL);
-        Set<String> chosen = Prefs.getPanelApps(this);
-        // 用缓存的应用列表：避免每次打开面板都全量扫描 PackageManager（手机上会卡 1~2 秒）
-        for (AppListCache.Entry entry : AppListCache.get(this)) {
-            if (chosen.contains(entry.pkg)) {
-                appCol.addView(makePanelAppRow(entry.pkg, entry.cls));
-            }
-        }
+        panelAppCol = new LinearLayout(this);
+        panelAppCol.setOrientation(LinearLayout.VERTICAL);
+        panelAppCol.setClipChildren(false);
+        fillPanelAppColumn();
         ScrollView scroll = new ScrollView(this);
+        panelScroll = scroll;
+        scroll.setClipChildren(false); // 拖拽时允许行移出应用列范围
         // 上下留裁切余量，滚动时边缘半行看起来像渐隐区而不是"被切坏"
         scroll.setPadding(0, (int) dp(2), 0, (int) dp(16));
-        scroll.addView(appCol);
+        scroll.addView(panelAppCol);
         LinearLayout.LayoutParams splp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
         splp.topMargin = (int) dp(2);
@@ -2501,6 +2564,12 @@ public class FloatBallService extends Service
         stripBg = null;
         panelStripLp = null;
         panelDivider = null;
+        panelEditMode = false;
+        panelAppCol = null;
+        panelScroll = null;
+        pendingAddPkg = null;
+        stopAutoScroll();
+        if (addDialog != null) { try { addDialog.dismiss(); } catch (Throwable ignored) { } addDialog = null; }
         quickIconViews.clear();
         if (animate && s != null) {
             s.animate().alpha(0f).translationX(dp(90)).setDuration(180)
@@ -2566,6 +2635,7 @@ public class FloatBallService extends Service
         return makePanelRowBase(
                 launchIcon,
                 () -> {
+                    closeSidePanel();
                     try {
                         Intent launch = new Intent(Intent.ACTION_MAIN)
                                 .addCategory(Intent.CATEGORY_LAUNCHER);
@@ -2578,7 +2648,432 @@ public class FloatBallService extends Service
                 }, false);
     }
 
+    /** 按保存顺序填充面板应用列；末尾加「编辑」入口。编辑态下每行带删除角标 + 可拖动。 */
+    private void fillPanelAppColumn() {
+        if (panelAppCol == null) return;
+        panelAppCol.removeAllViews();
+        // 清掉已销毁行的图标引用（父 View 为空），避免累积 + 重建后 tint 不生效
+        for (int i = quickIconViews.size() - 1; i >= 0; i--) {
+            if (quickIconViews.get(i).getParent() == null) quickIconViews.remove(i);
+        }
+        List<AppListCache.Entry> ordered = orderedPanelApps();
+        if (panelEditMode) {
+            // 编辑态：每行可删除、可拖动排序
+            for (AppListCache.Entry e : ordered) {
+                View row = makePanelEditRow(e);
+                panelAppCol.addView(row);
+                if (pendingAddPkg != null && pendingAddPkg.equals(e.pkg)) {
+                    playAddAppear(row);
+                }
+            }
+            pendingAddPkg = null;
+            // 编辑态末尾「+」添加（不关面板）
+            View addRow = makePanelRowNoClose(IconSet.resolve(this, "add"), this::showAddAppPicker);
+            addRow.setTag("add");
+            panelAppCol.addView(addRow);
+        } else {
+            for (AppListCache.Entry e : ordered) {
+                View row = makePanelAppRow(e.pkg, e.cls);
+                panelAppCol.addView(row);
+                if (pendingAddPkg != null && pendingAddPkg.equals(e.pkg)) {
+                    playAddAppear(row);
+                }
+            }
+            pendingAddPkg = null;
+            // 普通态末尾「编辑」入口（不关面板，直接进入编辑态）
+            panelAppCol.addView(makePanelRowNoClose(IconSet.resolve(this, "edit"), this::enterPanelEditMode));
+        }
+        // 重建后重新应用图标反色（否则新增的 add/edit 图标不带 tint，白底上显示成白色）
+        applyPanelStyle();
+    }
+
+    /** 面板应用的有序条目：先按 panel_apps_order，未记录的按应用名顺序追加。 */
+    private List<AppListCache.Entry> orderedPanelApps() {
+        List<AppListCache.Entry> all = AppListCache.get(this);
+        Set<String> chosen = Prefs.getPanelApps(this);
+        List<String> order = Prefs.getPanelAppsOrder(this);
+        List<AppListCache.Entry> out = new ArrayList<>();
+        // 先按 order 顺序
+        for (String pkg : order) {
+            if (!chosen.contains(pkg)) continue;
+            for (AppListCache.Entry e : all) {
+                if (e.pkg.equals(pkg)) { out.add(e); break; }
+            }
+        }
+        // order 里没有的（旧数据 / 主页多选新加的）按全应用顺序追加
+        for (AppListCache.Entry e : all) {
+            if (chosen.contains(e.pkg) && !order.contains(e.pkg)) out.add(e);
+        }
+        return out;
+    }
+
+    /** 保存当前面板应用顺序。 */
+    private void savePanelAppOrder(List<AppListCache.Entry> entries) {
+        List<String> pkgs = new ArrayList<>();
+        for (AppListCache.Entry e : entries) pkgs.add(e.pkg);
+        Prefs.setPanelAppsOrder(this, pkgs);
+    }
+
+    private void enterPanelEditMode() {
+        panelEditMode = true;
+        if (panelAppCol != null) fillPanelAppColumn();
+    }
+
+    private void exitPanelEditMode() {
+        panelEditMode = false;
+        if (panelAppCol == null) return;
+        // 角标消失动画：遍历所有应用行的角标（FrameLayout 的第 2 个子 View）缩小后重建
+        final int[] pending = {0};
+        for (int k = 0; k < panelAppCol.getChildCount(); k++) {
+            View child = panelAppCol.getChildAt(k);
+            if (child instanceof FrameLayout && child.getTag() instanceof AppListCache.Entry
+                    && ((FrameLayout) child).getChildCount() >= 2) {
+                View badge = ((FrameLayout) child).getChildAt(1);
+                pending[0]++;
+                badge.animate().scaleX(0f).scaleY(0f).setDuration(140)
+                        .withEndAction(() -> {
+                            pending[0]--;
+                            if (pending[0] == 0) fillPanelAppColumn();
+                        }).start();
+            }
+        }
+        if (pending[0] == 0) fillPanelAppColumn(); // 没有应用行时直接重建
+    }
+
+    /** 编辑态应用行：图标长按拖拽排序 + 右上角删除角标。 */
+    private View makePanelEditRow(final AppListCache.Entry entry) {
+        FrameLayout row = new FrameLayout(this);
+        row.setTag(entry);
+        int iconBox = (int) dp(24 * panelScale);
+        int rowH = (int) dp(40 * panelScale);
+        row.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, rowH));
+
+        // 图标居中
+        final ImageView icon = new ImageView(this);
+        try {
+            icon.setImageDrawable(getPackageManager().getApplicationIcon(entry.pkg));
+        } catch (Throwable t) {
+            icon.setImageResource(IconSet.resolve(this, "settings"));
+        }
+        FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(iconBox, iconBox);
+        ilp.gravity = Gravity.CENTER;
+        icon.setLayoutParams(ilp);
+        row.addView(icon);
+
+        // 右上角删除角标
+        int btn = (int) dp(15 * panelScale);
+        TextView del = makeEditBadge("−", 0xFFD9534F);
+        FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(btn, btn);
+        dlp.gravity = Gravity.TOP | Gravity.END;
+        dlp.rightMargin = (int) dp(2 * panelScale);
+        dlp.topMargin = (int) dp(2 * panelScale);
+        del.setLayoutParams(dlp);
+        del.setOnClickListener(v -> {
+            del.setEnabled(false); // 防连点
+            // 缩小消失动画，结束后再真正删数据重建
+            row.animate().scaleX(0f).scaleY(0f).alpha(0f).setDuration(180)
+                    .setInterpolator(new DecelerateInterpolator(1.2f))
+                    .withEndAction(() -> {
+                        List<AppListCache.Entry> cur = orderedPanelApps();
+                        cur.remove(entry);
+                        savePanelAppOrder(cur);
+                        fillPanelAppColumn();
+                    }).start();
+        });
+        row.addView(del);
+        del.setScaleX(0f); del.setScaleY(0f);
+        del.animate().scaleX(1f).scaleY(1f).setStartDelay(120)
+                .setDuration(160).setInterpolator(new DecelerateInterpolator(1.4f)).start();
+
+        // 长按 300ms 进入拖拽：振动 + 图标变大；拖到边缘自动滚动；越界 clamp
+        final float[] downRawY = {0f}, downRawX = {0f};
+        final boolean[] dragging = {false};
+        final boolean[] longPressScheduled = {false};
+        final int[] targetIndex = {-1};
+        final Runnable[] startDrag = {null};
+        startDrag[0] = () -> {
+            if (!longPressScheduled[0] || dragging[0]) return;
+            dragging[0] = true;
+            longPressScheduled[0] = false;
+            dragLastRawY = downRawY[0]; // 初始化手指位置
+            row.setElevation(dp(8));
+            row.animate().scaleX(1.12f).scaleY(1.12f).setDuration(120).start();
+            vibrateSnap(); // 进入拖拽的反馈
+            startAutoScroll(row, rowH, targetIndex, iconBox);
+        };
+        row.setOnTouchListener((v, ev) -> {
+            switch (ev.getAction()) {
+                case MotionEvent.ACTION_DOWN:
+                    // 点在删除角标上：不接管，让角标自己处理点击
+                    int[] loc = new int[2];
+                    del.getLocationOnScreen(loc);
+                    if (ev.getRawX() >= loc[0] && ev.getRawX() <= loc[0] + btn
+                            && ev.getRawY() >= loc[1] && ev.getRawY() <= loc[1] + btn) {
+                        return false;
+                    }
+                    downRawY[0] = ev.getRawY();
+                    downRawX[0] = ev.getRawX();
+                    dragging[0] = false;
+                    targetIndex[0] = panelAppCol != null ? panelAppCol.indexOfChild(row) : -1;
+                    longPressScheduled[0] = true;
+                    dragHandler.postDelayed(startDrag[0], 300); // 长按门槛
+                    ViewGroup p = (ViewGroup) v.getParent();
+                    if (p != null) p.requestDisallowInterceptTouchEvent(true);
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    float dy = ev.getRawY() - downRawY[0];
+                    float dx = ev.getRawX() - downRawX[0];
+                    // 长按未到就大幅移动：取消长按（视为想滚动，不进入拖拽）
+                    if (!dragging[0] && longPressScheduled[0]
+                            && (Math.abs(dy) > dp(10) || Math.abs(dx) > dp(10))) {
+                        longPressScheduled[0] = false;
+                        dragHandler.removeCallbacks(startDrag[0]);
+                        return false; // 交回 ScrollView 滚动
+                    }
+                    if (dragging[0] && panelAppCol != null) {
+                        dragLastRawY = ev.getRawY(); // 供边缘自动滚动判断
+                        int start = panelAppCol.indexOfChild(row);
+                        if (start >= 0) {
+                            int appCount = 0;
+                            for (int k = 0; k < panelAppCol.getChildCount(); k++) {
+                                if (panelAppCol.getChildAt(k).getTag() instanceof AppListCache.Entry) appCount++;
+                            }
+                            // 边界 clamp：被拖行最多到第一个/最后一个应用位置
+                            float maxDown = (appCount - 1 - start) * rowH;
+                            float maxUp = -start * rowH;
+                            float clampedDy = Math.max(maxUp, Math.min(dy, maxDown));
+                            row.setTranslationY(clampedDy);
+                            int ti = Math.max(0, Math.min(start + Math.round(clampedDy / rowH), appCount - 1));
+                            if (ti != targetIndex[0]) {
+                                targetIndex[0] = ti;
+                                animateSiblings(start, ti, rowH, row);
+                            }
+                        }
+                    }
+                    return true;
+                case MotionEvent.ACTION_UP:
+                    dragHandler.removeCallbacks(startDrag[0]);
+                    longPressScheduled[0] = false;
+                    stopAutoScroll();
+                    if (dragging[0]) {
+                        row.setElevation(0);
+                        row.animate().scaleX(1f).scaleY(1f).setDuration(90).start();
+                        int start = panelAppCol.indexOfChild(row);
+                        final int from = start, to = targetIndex[0];
+                        row.animate().translationY((to - from) * rowH).setDuration(130)
+                                .withEndAction(() -> commitDragReorder(row, from, to, rowH)).start();
+                        return true;
+                    }
+                    return false;
+                case MotionEvent.ACTION_CANCEL:
+                    dragHandler.removeCallbacks(startDrag[0]);
+                    longPressScheduled[0] = false;
+                    stopAutoScroll();
+                    return false;
+            }
+            return false;
+        });
+        return row;
+    }
+
+    /** 新添加应用行的变大显现动画。 */
+    private void playAddAppear(View row) {
+        row.setScaleX(0.3f);
+        row.setScaleY(0.3f);
+        row.setAlpha(0f);
+        row.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(260)
+                .setInterpolator(new DecelerateInterpolator(1.5f)).start();
+    }
+
+    /** 编辑态小圆按钮。 */
+    private TextView makeEditBadge(String text, int color) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextSize(10);
+        t.setTextColor(0xFFFFFFFF);
+        t.setGravity(Gravity.CENTER);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.OVAL);
+        bg.setColor(color);
+        t.setBackground(bg);
+        return t;
+    }
+
+    /** 拖拽时相邻应用行让位：start→target 之间的行整体上移/下移一行（带动画）。 */
+    private void animateSiblings(int start, int target, int rowH, View dragged) {
+        if (panelAppCol == null) return;
+        for (int k = 0; k < panelAppCol.getChildCount(); k++) {
+            View child = panelAppCol.getChildAt(k);
+            if (child == dragged || !(child.getTag() instanceof AppListCache.Entry)) continue;
+            float ty = 0f;
+            if (target > start && k > start && k <= target) ty = -rowH;
+            else if (target < start && k >= target && k < start) ty = rowH;
+            child.animate().translationY(ty).setDuration(120).start();
+        }
+    }
+
+    /** 拖拽到滚动容器边缘时自动滚动列表。手指位置存在 dragLastRawY/X 里。 */
+    private float dragLastRawY = 0f;
+    private void startAutoScroll(final View dragged, final int rowH,
+                                 final int[] targetIndex, final int iconBox) {
+        stopAutoScroll();
+        dragAutoScroll = new Runnable() {
+            @Override public void run() {
+                if (panelScroll == null || panelAppCol == null || !dragged.isAttachedToWindow()) return;
+                // 长按进入拖拽后，MOVE 会持续更新 dragLastRawY
+                float handY = dragLastRawY;
+                int[] loc = new int[2];
+                panelScroll.getLocationOnScreen(loc);
+                int top = loc[1], bottom = loc[1] + panelScroll.getHeight();
+                int edge = (int) dp(48);
+                int step = 0;
+                if (handY > 0 && handY < top + edge) step = -Math.max(2, (int) ((top + edge - handY) / 4));
+                else if (handY > bottom - edge) step = Math.max(2, (int) ((handY - (bottom - edge)) / 4));
+                if (step != 0) {
+                    int before = panelScroll.getScrollY();
+                    panelScroll.scrollBy(0, step);
+                    int moved = panelScroll.getScrollY() - before;
+                    if (moved != 0) {
+                        // 列表滚动了，被拖行视觉位置跟着变，补偿 translationY 保持跟手
+                        float curTy = dragged.getTranslationY();
+                        int start = panelAppCol.indexOfChild(dragged);
+                        int appCount = 0;
+                        for (int k = 0; k < panelAppCol.getChildCount(); k++) {
+                            if (panelAppCol.getChildAt(k).getTag() instanceof AppListCache.Entry) appCount++;
+                        }
+                        float maxDown = (appCount - 1 - start) * rowH;
+                        float maxUp = -start * rowH;
+                        float newTy = Math.max(maxUp, Math.min(curTy - moved, maxDown));
+                        dragged.setTranslationY(newTy);
+                        int ti = Math.max(0, Math.min(start + Math.round(newTy / rowH), appCount - 1));
+                        if (ti != targetIndex[0]) {
+                            targetIndex[0] = ti;
+                            animateSiblings(start, ti, rowH, dragged);
+                        }
+                    }
+                }
+                dragHandler.postDelayed(this, 16);
+            }
+        };
+        dragHandler.postDelayed(dragAutoScroll, 16);
+    }
+
+    private void stopAutoScroll() {
+        if (dragAutoScroll != null) {
+            dragHandler.removeCallbacks(dragAutoScroll);
+            dragAutoScroll = null;
+        }
+    }
+
+    /** 拖拽结束：真正把行移到目标 index，清 translation，保存顺序。 */
+    private void commitDragReorder(View dragged, int from, int to, int rowH) {
+        if (panelAppCol == null) return;
+        panelAppCol.removeView(dragged);
+        int insertAt = Math.max(0, Math.min(to, panelAppCol.getChildCount()));
+        panelAppCol.addView(dragged, insertAt);
+        for (int k = 0; k < panelAppCol.getChildCount(); k++) {
+            panelAppCol.getChildAt(k).setTranslationY(0f);
+        }
+        List<AppListCache.Entry> order = new ArrayList<>();
+        for (int k = 0; k < panelAppCol.getChildCount(); k++) {
+            Object tag = panelAppCol.getChildAt(k).getTag();
+            if (tag instanceof AppListCache.Entry) order.add((AppListCache.Entry) tag);
+        }
+        if (!order.isEmpty()) savePanelAppOrder(order);
+    }
+
+    /** 添加应用：搜索式选择器（过滤包名/应用名），选中后追加到面板末尾。 */
+    private void showAddAppPicker() {
+        List<AppListCache.Entry> all = AppListCache.get(this);
+        final Set<String> chosen = Prefs.getPanelApps(this);
+        List<AppListCache.Entry> available = new ArrayList<>();
+        for (AppListCache.Entry e : all) if (!chosen.contains(e.pkg)) available.add(e);
+        if (available.isEmpty()) {
+            Toast.makeText(this, R.string.panel_no_apps, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        // 自定义布局：搜索框 + 结果列表（AlertDialog 不能同时 setView 和 setAdapter，会崩）
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) dp(16);
+        box.setPadding(pad, pad, pad, 0);
+
+        final android.widget.EditText search = new android.widget.EditText(this);
+        search.setHint(R.string.panel_add_app_search);
+        search.setSingleLine(true);
+        box.addView(search, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        final List<AppListCache.Entry> shown = new ArrayList<>(available);
+        final android.widget.ArrayAdapter<String> adapter = new android.widget.ArrayAdapter<String>(
+                this, android.R.layout.simple_list_item_1, labelList(shown));
+        android.widget.ListView listView = new android.widget.ListView(this);
+        listView.setAdapter(adapter);
+        box.addView(listView, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, (int) dp(280)));
+        listView.setOnItemClickListener((parent, view, which, id) -> {
+            AppListCache.Entry picked = shown.get(which);
+            List<AppListCache.Entry> cur = orderedPanelApps();
+            cur.add(picked);
+            savePanelAppOrder(cur);
+            pendingAddPkg = picked.pkg; // 重建时对新行播放放大动画
+            fillPanelAppColumn();
+            Toast.makeText(this, getString(R.string.panel_add_app_added, picked.label),
+                    Toast.LENGTH_SHORT).show();
+            addDialog.dismiss();
+        });
+
+        search.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            public void afterTextChanged(android.text.Editable s) {
+                String q = s.toString().trim().toLowerCase();
+                shown.clear();
+                for (AppListCache.Entry e : available) {
+                    if (q.isEmpty() || e.label.toLowerCase().contains(q) || e.pkg.toLowerCase().contains(q)) {
+                        shown.add(e);
+                    }
+                }
+                adapter.clear();
+                adapter.addAll(labelList(shown));
+                adapter.notifyDataSetChanged();
+            }
+        });
+
+        addDialog = new android.app.AlertDialog.Builder(this)
+                .setTitle(R.string.panel_add_app)
+                .setView(box)
+                .setNegativeButton(R.string.cancel, null)
+                .create();
+        // 从 Service 弹窗没有 Activity token，必须设成悬浮窗类型，否则 BadTokenException 闪退
+        try {
+            android.view.Window w = addDialog.getWindow();
+            if (w != null) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    w.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
+                } else {
+                    w.setType(WindowManager.LayoutParams.TYPE_PHONE);
+                }
+            }
+        } catch (Throwable ignored) { }
+        addDialog.show();
+    }
+
+    private List<String> labelList(List<AppListCache.Entry> entries) {
+        List<String> out = new ArrayList<>();
+        for (AppListCache.Entry e : entries) out.add(e.label);
+        return out;
+    }
+
+    /** 面板行（点击后先收起面板，再执行动作）——快键、编辑入口用。 */
     private View makePanelRow(int iconRes, Runnable onClick) {
+        return makePanelRowBase(ContextCompat.getDrawable(this, iconRes),
+                () -> { closeSidePanel(); onClick.run(); }, true);
+    }
+
+    /** 面板行（点击不收起面板）——编辑态「+」等用。 */
+    private View makePanelRowNoClose(int iconRes, Runnable onClick) {
         return makePanelRowBase(ContextCompat.getDrawable(this, iconRes), onClick, true);
     }
 
@@ -2601,10 +3096,7 @@ public class FloatBallService extends Service
         row.addView(iconView, ilp);
         if (tint) quickIconViews.add(iconView); // 快键图标随面板底色反色
 
-        row.setOnClickListener(v -> {
-            closeSidePanel();
-            onClick.run();
-        });
+        row.setOnClickListener(v -> onClick.run());
         attachPressHighlight(row, itemBg, true);
         return row;
     }
