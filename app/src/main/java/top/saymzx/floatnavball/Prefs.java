@@ -389,36 +389,119 @@ public final class Prefs {
         get(ctx).edit().putInt(KEY_RIGHT_EDGE_BEHAVIOR, clampInt(behavior, 0, 1)).apply();
     }
 
+    // ---- 崩溃日志（诊断用）：闪退时存堆栈，下次打开弹窗显示 ----
+    public static final String KEY_CRASH_LOG = "crash_log";
+    public static void saveCrashLog(Context ctx, String log) {
+        get(ctx).edit().putString(KEY_CRASH_LOG, log).commit(); // 同步写，崩溃时来得及
+    }
+    public static String getCrashLog(Context ctx) {
+        return get(ctx).getString(KEY_CRASH_LOG, null);
+    }
+    public static void clearCrashLog(Context ctx) {
+        get(ctx).edit().remove(KEY_CRASH_LOG).apply();
+    }
+
     // ---- 侧面板尺寸 ----
     public static final String KEY_PANEL_WIDTH_DP = "panel_width_dp";
     public static final String KEY_PANEL_HEIGHT_PCT = "panel_height_pct";
-
-    public static final float DEFAULT_PANEL_WIDTH_DP = 60f;
     public static final float PANEL_SCALE_BASE_DP = 48f; // 图标/内边距缩放基准（固定，不随默认值变）
-    public static final float MIN_PANEL_WIDTH_DP = 40f;
-    public static final float MAX_PANEL_WIDTH_DP = 80f;
-    public static final float DEFAULT_PANEL_HEIGHT_PCT = 0.70f; // 占可用高度比例
-    public static final float MIN_PANEL_HEIGHT_PCT = 0.3f;
-    public static final float MAX_PANEL_HEIGHT_PCT = 1.0f;
+
+    // ---- 面板整体大小缩放（#26 重构）：驱动面板一切尺寸，宽/长条在其上做比例微调 ----
+    // 单列 / 双列各自一套值与安全范围（主人 2026-12-18 实测定），切换模式时互不干扰。
+    public static final String KEY_PANEL_SCALE = "panel_scale";
+    public static final String KEY_PANEL_WIDTH_DUAL = "panel_width_dual";
+    public static final String KEY_PANEL_HEIGHT_DUAL = "panel_height_dual";
+    public static final String KEY_PANEL_SCALE_DUAL = "panel_scale_dual";
+
+    // 单列：缩放 0.9–1.25 / 宽 60–75dp / 长 35–100%
+    public static final float MIN_PANEL_SCALE = 0.9f, MAX_PANEL_SCALE = 1.25f;
+    public static final float MIN_PANEL_WIDTH_DP = 60f, MAX_PANEL_WIDTH_DP = 75f;
+    public static final float MIN_PANEL_HEIGHT_PCT = 0.35f, MAX_PANEL_HEIGHT_PCT = 1.0f;
+    // 双列：缩放 0.9–1.3 / 宽 90–120dp / 长 35–100%
+    public static final float MIN_PANEL_SCALE_DUAL = 0.9f, MAX_PANEL_SCALE_DUAL = 1.3f;
+    public static final float MIN_PANEL_WIDTH_DUAL = 90f, MAX_PANEL_WIDTH_DUAL = 120f;
+    public static final float MIN_PANEL_HEIGHT_DUAL = 0.35f, MAX_PANEL_HEIGHT_DUAL = 1.0f;
+
+    // 默认值取各安全范围中值
+    public static final float DEFAULT_PANEL_SCALE = 1.0f;
+    public static final float DEFAULT_PANEL_WIDTH_DP = 68f;
+    public static final float DEFAULT_PANEL_HEIGHT_PCT = 0.92f;
+    public static final float DEFAULT_PANEL_SCALE_DUAL = 1.0f;
+    public static final float DEFAULT_PANEL_WIDTH_DUAL = 105f;
+    public static final float DEFAULT_PANEL_HEIGHT_DUAL = 0.82f;
+
+    private static boolean panelDual(Context ctx) { return getPanelColumns(ctx) >= 2; }
+
+    /** 缩放滑条 step=0.05、起点 0.9；把任意旧值规整到网格，避免 MaterialSlider 抛 IllegalStateException。 */
+    private static float snapScale(float v) {
+        final float step = 0.05f, from = 0.9f;
+        float snapped = from + Math.round((v - from) / step) * step;
+        return Math.round(snapped * 1000f) / 1000f; // 消浮点尾差
+    }
+
+    public static float getPanelScale(Context ctx) {
+        if (panelDual(ctx))
+            return snapScale(clamp(get(ctx).getFloat(KEY_PANEL_SCALE_DUAL, DEFAULT_PANEL_SCALE_DUAL),
+                    MIN_PANEL_SCALE_DUAL, MAX_PANEL_SCALE_DUAL));
+        return snapScale(clamp(get(ctx).getFloat(KEY_PANEL_SCALE, DEFAULT_PANEL_SCALE),
+                MIN_PANEL_SCALE, MAX_PANEL_SCALE));
+    }
+    public static void setPanelScale(Context ctx, float scale) {
+        if (panelDual(ctx))
+            get(ctx).edit().putFloat(KEY_PANEL_SCALE_DUAL,
+                    clamp(snapScale(scale), MIN_PANEL_SCALE_DUAL, MAX_PANEL_SCALE_DUAL)).apply();
+        else
+            get(ctx).edit().putFloat(KEY_PANEL_SCALE,
+                    clamp(snapScale(scale), MIN_PANEL_SCALE, MAX_PANEL_SCALE)).apply();
+    }
 
     public static float getPanelWidthDp(Context ctx) {
+        if (panelDual(ctx))
+            return clamp(get(ctx).getFloat(KEY_PANEL_WIDTH_DUAL, DEFAULT_PANEL_WIDTH_DUAL),
+                    MIN_PANEL_WIDTH_DUAL, MAX_PANEL_WIDTH_DUAL);
         return clamp(get(ctx).getFloat(KEY_PANEL_WIDTH_DP, DEFAULT_PANEL_WIDTH_DP),
                 MIN_PANEL_WIDTH_DP, MAX_PANEL_WIDTH_DP);
     }
-
     public static void setPanelWidthDp(Context ctx, float dp) {
-        get(ctx).edit().putFloat(KEY_PANEL_WIDTH_DP,
-                clamp(dp, MIN_PANEL_WIDTH_DP, MAX_PANEL_WIDTH_DP)).apply();
+        if (panelDual(ctx))
+            get(ctx).edit().putFloat(KEY_PANEL_WIDTH_DUAL,
+                    clamp(dp, MIN_PANEL_WIDTH_DUAL, MAX_PANEL_WIDTH_DUAL)).apply();
+        else
+            get(ctx).edit().putFloat(KEY_PANEL_WIDTH_DP,
+                    clamp(dp, MIN_PANEL_WIDTH_DP, MAX_PANEL_WIDTH_DP)).apply();
     }
 
     public static float getPanelHeightPct(Context ctx) {
+        if (panelDual(ctx))
+            return clamp(get(ctx).getFloat(KEY_PANEL_HEIGHT_DUAL, DEFAULT_PANEL_HEIGHT_DUAL),
+                    MIN_PANEL_HEIGHT_DUAL, MAX_PANEL_HEIGHT_DUAL);
         return clamp(get(ctx).getFloat(KEY_PANEL_HEIGHT_PCT, DEFAULT_PANEL_HEIGHT_PCT),
                 MIN_PANEL_HEIGHT_PCT, MAX_PANEL_HEIGHT_PCT);
     }
-
     public static void setPanelHeightPct(Context ctx, float pct) {
-        get(ctx).edit().putFloat(KEY_PANEL_HEIGHT_PCT,
-                clamp(pct, MIN_PANEL_HEIGHT_PCT, MAX_PANEL_HEIGHT_PCT)).apply();
+        if (panelDual(ctx))
+            get(ctx).edit().putFloat(KEY_PANEL_HEIGHT_DUAL,
+                    clamp(pct, MIN_PANEL_HEIGHT_DUAL, MAX_PANEL_HEIGHT_DUAL)).apply();
+        else
+            get(ctx).edit().putFloat(KEY_PANEL_HEIGHT_PCT,
+                    clamp(pct, MIN_PANEL_HEIGHT_PCT, MAX_PANEL_HEIGHT_PCT)).apply();
+    }
+
+    /** 当前列模式下三个滑条的范围，供主页设置滑条 valueFrom/valueTo。 */
+    public static float[] panelScaleRange(Context ctx) {
+        return panelDual(ctx)
+                ? new float[]{MIN_PANEL_SCALE_DUAL, MAX_PANEL_SCALE_DUAL}
+                : new float[]{MIN_PANEL_SCALE, MAX_PANEL_SCALE};
+    }
+    public static float[] panelWidthRange(Context ctx) {
+        return panelDual(ctx)
+                ? new float[]{MIN_PANEL_WIDTH_DUAL, MAX_PANEL_WIDTH_DUAL}
+                : new float[]{MIN_PANEL_WIDTH_DP, MAX_PANEL_WIDTH_DP};
+    }
+    public static float[] panelHeightRange(Context ctx) {
+        return panelDual(ctx)
+                ? new float[]{MIN_PANEL_HEIGHT_DUAL, MAX_PANEL_HEIGHT_DUAL}
+                : new float[]{MIN_PANEL_HEIGHT_PCT, MAX_PANEL_HEIGHT_PCT};
     }
 
     // ---- 动作绑定：手势 ----
@@ -476,6 +559,33 @@ public final class Prefs {
 
     public static void resetMenuActions(Context ctx) {
         get(ctx).edit().remove(KEY_MENU_ACTIONS).apply();
+    }
+
+    // ---- 动作绑定：面板快键（对应 #25）----
+    public static final String KEY_PANEL_QUICK = "panel_quick";
+    public static final String DEFAULT_PANEL_QUICK =
+            ActionRegistry.A_SCREENSHOT + "," + ActionRegistry.A_LOCK_SCREEN + ","
+                    + ActionRegistry.A_POWER_DIALOG + "," + ActionRegistry.A_SYSTEM_SETTINGS;
+
+    public static String getPanelQuick(Context ctx) {
+        return get(ctx).getString(KEY_PANEL_QUICK, DEFAULT_PANEL_QUICK);
+    }
+
+    public static void setPanelQuick(Context ctx, String csv) {
+        get(ctx).edit().putString(KEY_PANEL_QUICK, csv).apply();
+    }
+
+    public static void resetPanelQuick(Context ctx) {
+        get(ctx).edit().remove(KEY_PANEL_QUICK).apply();
+    }
+
+    // ---- 面板应用列显示模式（对应 #26）----
+    public static final String KEY_PANEL_COLUMNS = "panel_columns";
+    public static int getPanelColumns(Context ctx) {
+        return get(ctx).getInt(KEY_PANEL_COLUMNS, 1);
+    }
+    public static void setPanelColumns(Context ctx, int columns) {
+        get(ctx).edit().putInt(KEY_PANEL_COLUMNS, columns).apply();
     }
 
     // ---- 蓄力时长 ----
@@ -631,7 +741,7 @@ public final class Prefs {
     // ---------------------------------------------------------------- 图标风格（全 App 统一）
     public static final String KEY_ICON_STYLE = "icon_style";
     public static int getIconStyle(Context ctx) {
-        return clampInt(get(ctx).getInt(KEY_ICON_STYLE, 0), 0, 3);
+        return clampInt(get(ctx).getInt(KEY_ICON_STYLE, 3), 0, 3); // 默认 Material（v1.8.3 起）：老用户升级后感知图标变化
     }
     public static void setIconStyle(Context ctx, int style) {
         get(ctx).edit().putInt(KEY_ICON_STYLE, clampInt(style, 0, 3)).apply();

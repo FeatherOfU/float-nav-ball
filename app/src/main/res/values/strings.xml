@@ -74,7 +74,7 @@
     <string name="right_edge_behavior">右边缘行为</string>
     <string name="edge_half_hide">半隐藏</string>
     <string name="edge_recall">召回点</string>
-    <string name="panel_width_label">面板宽度（图标同步缩放）</string>
+    <string name="panel_width_label">面板宽度</string>
     <string name="panel_height_label">面板长度</string>
     <string name="menu_card_title">球菜单设置</string>
     <string name="menu_color">菜单颜色</string>
@@ -89,6 +89,7 @@
     <string name="act_a11y_button_settings">无障碍按钮设置</string>
     <string name="act_open_menu">打开球菜单</string>
     <string name="act_app_settings">打开设置页</string>
+    <string name="act_system_settings">系统设置</string>
     <string name="act_launch_app">启动指定应用</string>
     <string name="act_torch">手电筒</string>
     <string name="act_volume">音量调节</string>
@@ -266,4 +267,18 @@
 
     <!-- 动作选择弹窗 -->
     <string name="action_picker_title">选择动作</string>
+
+    <!-- 面板布局与快捷选项（#25 / #26）-->
+    <string name="panel_layout_title">面板布局与快捷选项</string>
+    <string name="panel_layout_subtitle">快键自定义、单列 / 双列显示</string>
+    <string name="panel_quick_title">面板快键</string>
+    <string name="panel_quick_hint">点击快键可更换动作，长按拖动排序</string>
+    <string name="panel_quick_add">添加快键</string>
+    <string name="panel_quick_max">快键最多 %1$d 个</string>
+    <string name="panel_quick_dual_hint">双列模式下直接点格子添加或更改快键</string>
+    <string name="panel_display_title">应用列显示</string>
+    <string name="panel_display_single">单列</string>
+    <string name="panel_display_dual">双列</string>
+    <string name="panel_display_hint">双列时一行显示两个应用，短面板也能放更多</string>
++    <string name="panel_scale_label">面板整体大小</string>
 </resources>

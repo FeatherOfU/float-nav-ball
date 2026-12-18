@@ -74,6 +74,7 @@ import java.util.Set;
 public class FloatBallService extends Service
         implements SharedPreferences.OnSharedPreferenceChangeListener,
         ActionRegistry.SidePanelHost, ActionRegistry.AppSettingsHost,
+        ActionRegistry.SystemSettingsHost,
         ActionRegistry.OpenMenuHost {
 
     private static final String CHANNEL_ID = "float_ball_channel";
@@ -314,6 +315,7 @@ public class FloatBallService extends Service
     @Override
     public void onCreate() {
         super.onCreate();
+        installCrashLogger();
         windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
         prefs = Prefs.get(this);
         selfListener = this;
@@ -332,6 +334,22 @@ public class FloatBallService extends Service
             }
         } catch (Throwable ignored) {
         }
+    }
+
+    /** 诊断用：把未捕获异常的完整堆栈存下，下次打开 App 弹窗显示，便于定位真机专有崩溃。 */
+    private void installCrashLogger() {
+        final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((thread, ex) -> {
+            try {
+                java.io.StringWriter sw = new java.io.StringWriter();
+                java.io.PrintWriter pw = new java.io.PrintWriter(sw);
+                ex.printStackTrace(pw);
+                pw.flush();
+                Prefs.saveCrashLog(this, sw.toString());
+            } catch (Throwable ignored) { }
+            if (prev != null) prev.uncaughtException(thread, ex);
+            else { android.os.Process.killProcess(android.os.Process.myPid()); System.exit(1); }
+        });
     }
 
     private void registerPackageReceiver() {
@@ -474,7 +492,13 @@ public class FloatBallService extends Service
                 else setPreviewTouch(menuParams, menuContainer, true);
                 break;
             case "panel":
-                if (!panelOpen) openSidePanel();
+            case "panel_scale":
+            case "panel_width":
+            case "panel_height":
+                if (!panelOpen) {
+                    panelPreviewBaseScale = Prefs.getPanelScale(this);
+                    openSidePanel();
+                }
                 else setPreviewTouch(panelParams, panelContainer, true);
                 break;
             case "recall":
@@ -497,19 +521,33 @@ public class FloatBallService extends Service
                 if (menuOpen) applyMenuStyle();
                 break;
             case "panel":
-                // 宽度/长度变化直接更新 strip 的 LayoutParams（不重建、不重播动画）
+            case "panel_scale":
+            case "panel_width":
+            case "panel_height":
+                // #26 尺寸解耦：
+                // - 缩放条：对 strip 整体做等比 scale，内部元素跟着一起缩放，所见即所得、不重建不闪。
+                // - 宽/长条：只改外框 LayoutParams。
                 applyPanelStyle();
                 if (panelOpen && strip != null && panelStripLp != null) {
-                    int stripW = (int) dp(Prefs.getPanelWidthDp(this));
-                    int topBound = statusBarHeightPx() + (int) dp(8);
-                    int bottomBound = screenH - (int) dp(40);
-                    int availH = Math.max((int) dp(240), bottomBound - topBound);
-                    int stripH = (int) (availH * Prefs.getPanelHeightPct(this));
-                    panelStripLp.width = stripW;
-                    panelStripLp.height = stripH;
-                    panelStripLp.leftMargin = screenW - stripW - (int) dp(8);
-                    panelStripLp.topMargin = topBound + (availH - stripH) / 2;
-                    try { strip.setLayoutParams(panelStripLp); } catch (Throwable ignored) {}
+                    if ("panel_scale".equals(kind)) {
+                        // 等比缩放：比例 = 当前缩放 / 打开基准；pivot 右缘中点为轴，与真实面板贴右缘居中一致
+                        float cur = Prefs.getPanelScale(this);
+                        float ratio = cur / panelPreviewBaseScale;
+                        strip.setPivotX(strip.getWidth());
+                        strip.setPivotY(strip.getHeight() / 2f);
+                        strip.setScaleX(ratio);
+                        strip.setScaleY(ratio);
+                    } else {
+                        // 宽/长变化：外框 LayoutParams（先把 scale 复位，避免叠加）
+                        strip.setScaleX(1f);
+                        strip.setScaleY(1f);
+                        int[] sz = panelStripSize();
+                        panelStripLp.width = sz[0];
+                        panelStripLp.height = sz[1];
+                        panelStripLp.leftMargin = screenW - sz[0] - (int) dp(8);
+                        panelStripLp.topMargin = sz[2] + (sz[3] - sz[1]) / 2;
+                        try { strip.setLayoutParams(panelStripLp); } catch (Throwable ignored) {}
+                    }
                 }
                 break;
             case "recall":
@@ -531,7 +569,8 @@ public class FloatBallService extends Service
         String kind = previewKind;
         // 播放与唤出对称的退场动画，而不是直接消失
         if ("menu".equals(kind)) removeMenu();
-        if ("panel".equals(kind)) closeSidePanel(true);
+        // 面板预览退场带动画（与唤出对称）；openSidePanel 开头会清理正在动画的旧窗口防叠加
+        if (kind != null && kind.startsWith("panel")) closeSidePanel(true);
         if ("recall".equals(kind) && ballState == STATE_NORMAL) removeRecall();
 
         // 球状态还原：预览前是半隐藏/隐藏的，拖完回到原状态
@@ -937,6 +976,11 @@ public class FloatBallService extends Service
     }
 
     @Override
+    public void openSystemSettings() {
+        launchSystemSettings();
+    }
+
+    @Override
     public void openBallMenu() {
         if (!menuOpen) openMenu();
     }
@@ -1008,7 +1052,7 @@ public class FloatBallService extends Service
         joystickView.setBase(centerX, centerY, baseR);
         joystickView.setAppear(0f);
         // 初始（摇杆头在中间）：显示"不滑松手"绑的动作图标
-        joystickView.setActionIcon(actionIconKeyForDir(GESTURE_HOME));
+        joystickView.setActionIcon(actionIconKeyForDir(GESTURE_HOME), actionPkgForDir(GESTURE_HOME));
 
         joystickParams = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
@@ -1120,7 +1164,8 @@ public class FloatBallService extends Service
             joystickView.setCancelMode(cancelReady);
             if (!cancelReady) {
                 // 否则摇杆头图标 = 当前方向松手将执行的动作（所见即所得）
-                joystickView.setActionIcon(actionIconKeyForDir(gestureDirFromDelta(dx, dy)));
+                int gdir = gestureDirFromDelta(dx, dy);
+                joystickView.setActionIcon(actionIconKeyForDir(gdir), actionPkgForDir(gdir));
             }
         }
         return pastDead;
@@ -1178,6 +1223,14 @@ public class FloatBallService extends Service
         if (actionId == null || actionId.isEmpty()) return null; // A_NONE
         ActionRegistry.Action action = ActionRegistry.find(actionId);
         return action != null ? action.iconKey : null;
+    }
+
+    /** 该方向若绑的是「启动应用」，返回应用 pkg 供摇杆头显示真实图标；否则 null。 */
+    private String actionPkgForDir(int dir) {
+        String binding = Prefs.getGestureAction(this, prefKeyForGesture(dir));
+        if (!ActionRegistry.A_LAUNCH_APP.equals(ActionRegistry.actionIdOf(binding))) return null;
+        String pkg = ActionRegistry.paramOf(binding);
+        return (pkg == null || pkg.isEmpty()) ? null : pkg;
     }
 
     private static final int GESTURE_UP = 0;
@@ -2205,9 +2258,10 @@ public class FloatBallService extends Service
             ActionRegistry.Action action = ActionRegistry.find(actionId);
             if (action == null || !action.available()) continue; // 跳过无效/当前系统不支持的动作
             final String itemBinding = binding;
-            itemsBox.addView(makeMenuItem(ActionRegistry.iconRes(this, action),
+            itemsBox.addView(makeMenuItem(ActionRegistry.iconDrawable(this, binding),
                     ActionRegistry.name(this, binding),
-                    () -> runAction(itemBinding)));
+                    () -> runAction(itemBinding),
+                    !ActionRegistry.A_LAUNCH_APP.equals(actionId)));
         }
         menuScroll.addView(itemsBox);
         menuPanel.addView(menuScroll, new LinearLayout.LayoutParams(
@@ -2306,6 +2360,7 @@ public class FloatBallService extends Service
         menuPressColor = darkFg ? 0x22000000 : 0x22FFFFFF;
         for (TextView tv : menuLabelViews) tv.setTextColor(menuFgColor);
         for (ImageView iv : menuIconViews) {
+            if ("no_tint".equals(iv.getTag())) continue; // 真实应用图标不反色
             if (darkFg) iv.setColorFilter(0xFF202225);
             else iv.clearColorFilter();
         }
@@ -2316,6 +2371,11 @@ public class FloatBallService extends Service
     }
 
     private View makeMenuItem(int iconRes, String label, Runnable onClick) {
+        return makeMenuItem(ContextCompat.getDrawable(this, iconRes), label, onClick, true);
+    }
+
+    private View makeMenuItem(android.graphics.drawable.Drawable iconDrawable, String label, Runnable onClick,
+                              boolean tintIcon) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -2325,7 +2385,8 @@ public class FloatBallService extends Service
         row.setBackground(itemBg); // 按压高亮直接改这个 drawable 的颜色
 
         ImageView icon = new ImageView(this);
-        icon.setImageResource(iconRes);
+        icon.setImageDrawable(iconDrawable);
+        if (!tintIcon) icon.setTag("no_tint");
         int iconBox = (int) dp(34);
         LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(iconBox, iconBox);
         icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
@@ -2449,6 +2510,7 @@ public class FloatBallService extends Service
     // ---------------------------------------------------------------- 侧面板
 
     private FrameLayout panelContainer;
+    private FrameLayout panelClosingContainer; // 正在播退场动画、待移除的旧窗口（防预览快速交替累积）
     private LinearLayout strip;
     private GradientDrawable stripBg;
     private View panelDivider;
@@ -2456,21 +2518,44 @@ public class FloatBallService extends Service
     private final List<ImageView> quickIconViews = new ArrayList<>();
     private boolean panelOpen = false;
     private boolean panelEditMode = false;       // 面板应用列是否处于编辑态（增删排序）
-    private LinearLayout panelAppCol;            // 当前面板应用列容器（编辑态重建用）
+    private ViewGroup panelAppCol;               // 当前面板应用列容器（编辑态重建用，单列 LinearLayout / 双列 GridLayout）
+    private int panelCols = 1;                   // 应用列显示列数（#26）：1 单列 / 2 双列
     private android.app.AlertDialog addDialog;   // 添加应用选择器
     private String pendingAddPkg;                // 刚添加的应用 pkg，重建时播放大动画
     private ScrollView panelScroll;              // 面板应用列滚动容器（拖动到边缘自动滚动用）
     private final Handler dragHandler = new Handler(Looper.getMainLooper());
     private Runnable dragAutoScroll;             // 拖拽边缘自动滚动循环
     private float panelScale = 1f; // 面板宽度相对基准 48dp 的缩放因子，图标/内边距/圆角统一绑定
+    private float panelPreviewBaseScale = 1.25f; // 预览开始时的缩放基准，用于等比 scale 预览
+
+    /** #26 尺寸解耦：最终面板宽高 = 基准宽/长 × 缩放系数（默认缩放 1.25 对应旧版观感，故除以 1.25 归一）。 */
+    private int[] panelStripSize() {
+        float scaleFactor = panelScale / Prefs.DEFAULT_PANEL_SCALE;
+        int stripW = (int) dp(Prefs.getPanelWidthDp(this) * scaleFactor);
+        int topBound = statusBarHeightPx() + (int) dp(8);
+        int bottomBound = screenH - (int) dp(40);
+        int availH = Math.max((int) dp(240), bottomBound - topBound);
+        int stripH = (int) (availH * Prefs.getPanelHeightPct(this) * scaleFactor);
+        return new int[]{stripW, stripH, topBound, availH};
+    }
 
     @Override
     public void openSidePanel() {
+        openSidePanel(false);
+    }
+
+    /** noAnim：预览重建时用，跳过入场滑入动画，避免拖动滑条时面板反复闪动。 */
+    private void openSidePanel(boolean noAnim) {
         if (panelOpen || !Settings.canDrawOverlays(this)) return;
+        // 先清掉可能正在播退场动画的旧窗口，避免快速交替时多个面板叠加
+        if (panelClosingContainer != null) {
+            try { windowManager.removeViewImmediate(panelClosingContainer); } catch (Exception ignored) {}
+            panelClosingContainer = null;
+        }
         updateScreenSize();
 
         // #2 宽度 = 整体缩放因子（图标/内边距/圆角同步绑定），高度 = 竖条长度百分比
-        panelScale = Prefs.getPanelWidthDp(this) / Prefs.PANEL_SCALE_BASE_DP;
+        panelScale = Prefs.getPanelScale(this); // #26：缩放改由独立滑条驱动，宽度只管宽度
 
         panelContainer = new FrameLayout(this);
         panelContainer.setBackgroundColor(Color.TRANSPARENT);
@@ -2489,21 +2574,54 @@ public class FloatBallService extends Service
         strip.setPadding((int) dp(6 * panelScale), (int) dp(8 * panelScale),
                 (int) dp(6 * panelScale), (int) dp(8 * panelScale));
 
-        // 顶部固定常驻：四个快键
-        if (Build.VERSION.SDK_INT >= 28) {
-            strip.addView(makePanelRow(IconSet.resolve(this, "screenshot"),
-                    () -> performGlobalNav(AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT)));
-            strip.addView(makePanelRow(IconSet.resolve(this, "lock"),
-                    () -> performGlobalNav(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)));
+        // 显示模式（#26）：快键区与应用列都跟随列数
+        panelCols = Prefs.getPanelColumns(this);
+
+        // 顶部快键：读取自定义配置循环渲染，点击统一走 runAction（#25）；双列时两列排布
+        ViewGroup quickArea;
+        if (panelCols >= 2) {
+            android.widget.GridLayout g = new android.widget.GridLayout(this);
+            g.setColumnCount(2);
+            quickArea = g;
+        } else {
+            LinearLayout q = new LinearLayout(this);
+            q.setOrientation(LinearLayout.VERTICAL);
+            quickArea = q;
         }
-        strip.addView(makePanelRow(IconSet.resolve(this, "power"),
-                () -> performGlobalNav(AccessibilityService.GLOBAL_ACTION_POWER_DIALOG)));
-        strip.addView(makePanelRow(IconSet.resolve(this, "settings"), this::launchSystemSettings));
+        for (String s : Prefs.getPanelQuick(this).split(",")) {
+            s = s.trim();
+            if (s.isEmpty()) continue;
+            final String binding = s;
+            String id = ActionRegistry.actionIdOf(binding);
+            ActionRegistry.Action action = ActionRegistry.find(id);
+            if (action == null || !action.available()) continue; // 低版本不支持的动作跳过
+            boolean isLaunch = ActionRegistry.A_LAUNCH_APP.equals(id);
+            View qrow = makePanelRow(ActionRegistry.iconDrawable(this, binding),
+                    () -> runAction(binding), !isLaunch);
+            if (quickArea instanceof android.widget.GridLayout) {
+                android.widget.GridLayout.LayoutParams glp = new android.widget.GridLayout.LayoutParams();
+                int qi = quickArea.getChildCount(); // 尚未 add，当前数量即序号
+                glp.columnSpec = android.widget.GridLayout.spec(qi % 2, 1f); // 显式列号 + 平分
+                glp.rowSpec = android.widget.GridLayout.spec(qi / 2);
+                glp.width = 0;
+                glp.height = (int) dp(40 * panelScale);
+                qrow.setLayoutParams(glp);
+            }
+            quickArea.addView(qrow);
+        }
+        strip.addView(quickArea);
         strip.addView(makePanelDivider());
 
-        // 下方可滚动应用列（滑动只发生在应用区）
-        panelAppCol = new LinearLayout(this);
-        panelAppCol.setOrientation(LinearLayout.VERTICAL);
+        // 下方可滚动应用列（滑动只发生在应用区）—— #26 单列 LinearLayout / 双列 GridLayout
+        if (panelCols >= 2) {
+            android.widget.GridLayout grid = new android.widget.GridLayout(this);
+            grid.setColumnCount(2);
+            panelAppCol = grid;
+        } else {
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            panelAppCol = col;
+        }
         panelAppCol.setClipChildren(false);
         fillPanelAppColumn();
         ScrollView scroll = new ScrollView(this);
@@ -2519,11 +2637,8 @@ public class FloatBallService extends Service
         applyPanelStyle();
 
         // 定位：右缘。上界贴着状态栏下方留一点空隙；长度按百分比，在可用区间内居中。
-        int stripW = (int) dp(Prefs.getPanelWidthDp(this));
-        int topBound = statusBarHeightPx() + (int) dp(8); // 状态栏下留 8dp 空隙
-        int bottomBound = screenH - (int) dp(40);         // 底部留 40dp
-        int availH = Math.max((int) dp(240), bottomBound - topBound);
-        int stripH = (int) (availH * Prefs.getPanelHeightPct(this));
+        int[] sz = panelStripSize();
+        int stripW = sz[0], stripH = sz[1], topBound = sz[2], availH = sz[3];
         int topMargin = topBound + (availH - stripH) / 2;
         FrameLayout.LayoutParams slp = new FrameLayout.LayoutParams(stripW, stripH);
         slp.gravity = Gravity.TOP | Gravity.START;
@@ -2545,8 +2660,12 @@ public class FloatBallService extends Service
 
         // 从右缘滑入：透明度直接设定（不进动画，避免拖动时被旧目标拽回），动画只做位移
         strip.setAlpha(Prefs.getPanelAlpha(this));
-        strip.setTranslationX(dp(90));
-        strip.animate().translationX(0f).setDuration(180).start();
+        if (noAnim) {
+            strip.setTranslationX(0f);
+        } else {
+            strip.setTranslationX(dp(90));
+            strip.animate().translationX(0f).setDuration(180).start();
+        }
     }
 
     private void closeSidePanel() {
@@ -2572,14 +2691,17 @@ public class FloatBallService extends Service
         if (addDialog != null) { try { addDialog.dismiss(); } catch (Throwable ignored) { } addDialog = null; }
         quickIconViews.clear();
         if (animate && s != null) {
+            panelClosingContainer = container;
             s.animate().alpha(0f).translationX(dp(90)).setDuration(180)
                     .withEndAction(() -> {
                         try {
                             windowManager.removeViewImmediate(container);
                         } catch (Exception ignored) {
                         }
+                        if (panelClosingContainer == container) panelClosingContainer = null;
                     }).start();
         } else {
+            panelClosingContainer = null;
             try {
                 windowManager.removeViewImmediate(container);
             } catch (Exception ignored) {
@@ -2618,6 +2740,7 @@ public class FloatBallService extends Service
             panelDivider.setBackgroundColor(lightSurface ? 0x30000000 : 0x30FFFFFF);
         }
         for (ImageView iv : quickIconViews) {
+            if ("no_tint".equals(iv.getTag())) continue; // 真实应用图标不反色
             if (invertIcons) iv.setColorFilter(0xFF202225);
             else iv.clearColorFilter();
         }
@@ -2661,7 +2784,7 @@ public class FloatBallService extends Service
             // 编辑态：每行可删除、可拖动排序
             for (AppListCache.Entry e : ordered) {
                 View row = makePanelEditRow(e);
-                panelAppCol.addView(row);
+                addRowToAppCol(row, row.getHeight(), false);
                 if (pendingAddPkg != null && pendingAddPkg.equals(e.pkg)) {
                     playAddAppear(row);
                 }
@@ -2670,22 +2793,80 @@ public class FloatBallService extends Service
             // 编辑态末尾「+」添加（不关面板）
             View addRow = makePanelRowNoClose(IconSet.resolve(this, "add"), this::showAddAppPicker);
             addRow.setTag("add");
-            panelAppCol.addView(addRow);
+            addRowToAppCol(addRow, -1, true);
         } else {
             for (AppListCache.Entry e : ordered) {
                 View row = makePanelAppRow(e.pkg, e.cls);
-                panelAppCol.addView(row);
+                addRowToAppCol(row, row.getHeight(), false);
                 if (pendingAddPkg != null && pendingAddPkg.equals(e.pkg)) {
                     playAddAppear(row);
                 }
             }
             pendingAddPkg = null;
             // 普通态末尾「编辑」入口（不关面板，直接进入编辑态）
-            panelAppCol.addView(makePanelRowNoClose(IconSet.resolve(this, "edit"),
-                    this::enterPanelEditMode, panelEditIconScale()));
+            View editRow = makePanelRowNoClose(IconSet.resolve(this, "edit"),
+                    this::enterPanelEditMode, panelEditIconScale());
+            addRowToAppCol(editRow, -1, true);
         }
         // 重建后重新应用图标反色（否则新增的 add/edit 图标不带 tint，白底上显示成白色）
         applyPanelStyle();
+    }
+
+    /** 把一行加进应用列容器：单列 MATCH_PARENT；双列按列宽，spanAll 的行跨满整行。 */
+    private void addRowToAppCol(View row, int fallbackH, boolean spanAll) {
+        if (panelCols >= 2 && panelAppCol instanceof android.widget.GridLayout) {
+            int idx = panelAppCol.getChildCount(); // 尚未 add，当前数量即新格子序号
+            row.setLayoutParams(buildGridLp(idx, spanAll, fallbackH));
+        } else if (panelAppCol instanceof LinearLayout) {
+            row.setLayoutParams(new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    fallbackH > 0 ? fallbackH : (int) dp(40 * panelScale)));
+        }
+        panelAppCol.addView(row);
+    }
+
+    /** 构造双列格子的 LayoutParams：按序号定行列，spanAll 行跨满整行。 */
+    private android.widget.GridLayout.LayoutParams buildGridLp(int idx, boolean spanAll, int fallbackH) {
+        android.widget.GridLayout.LayoutParams glp = new android.widget.GridLayout.LayoutParams();
+        if (spanAll) {
+            glp.columnSpec = android.widget.GridLayout.spec(0, 2);
+            glp.rowSpec = android.widget.GridLayout.spec(idx / 2 + 1);
+            glp.width = android.widget.GridLayout.LayoutParams.MATCH_PARENT;
+        } else {
+            glp.columnSpec = android.widget.GridLayout.spec(idx % 2, 1f);
+            glp.rowSpec = android.widget.GridLayout.spec(idx / 2);
+            glp.width = 0;
+        }
+        glp.height = fallbackH > 0 ? fallbackH : (int) dp(40 * panelScale);
+        return glp;
+    }
+
+    /** 拖动排序后：按新的子顺序重算每个格子的行列号（否则 GridLayout 视觉位置停在旧格）。 */
+    private void reindexGridCells() {
+        if (!(panelAppCol instanceof android.widget.GridLayout)) return;
+        for (int k = 0; k < panelAppCol.getChildCount(); k++) {
+            View child = panelAppCol.getChildAt(k);
+            boolean spanAll = !(child.getTag() instanceof AppListCache.Entry); // 末尾编辑/加号行跨列
+            int h = child.getLayoutParams() != null ? child.getLayoutParams().height : -1;
+            child.setLayoutParams(buildGridLp(k, spanAll, h));
+        }
+    }
+
+    /** 双列时每个格子的宽度：面板宽度减去左右 padding 后平分。 */
+    private int appCellWidth() {
+        int stripW = (int) dp(Prefs.getPanelWidthDp(this));
+        int pad = (int) dp(6 * panelScale) * 2;
+        return Math.max((int) dp(36 * panelScale), (stripW - pad) / 2);
+    }
+
+    /** 面板图标尺寸：双列时列宽只有一半，图标同步缩小，避免被挤压变形。 */
+    private int panelIconBox() {
+        if (panelCols >= 2) {
+            int cell = appCellWidth();
+            int pad = (int) dp(6 * panelScale) * 2; // 行内左右 padding
+            return Math.max((int) dp(16), Math.min((int) dp(24 * panelScale), cell - pad));
+        }
+        return (int) dp(24 * panelScale);
     }
 
     /** 编辑入口铅笔图标比加号画得大，按风格缩放到与「+」视觉一致（不动官方 drawable）。 */
@@ -2755,7 +2936,7 @@ public class FloatBallService extends Service
     private View makePanelEditRow(final AppListCache.Entry entry) {
         FrameLayout row = new FrameLayout(this);
         row.setTag(entry);
-        int iconBox = (int) dp(24 * panelScale);
+        int iconBox = panelIconBox();
         int rowH = (int) dp(40 * panelScale);
         row.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, rowH));
@@ -2847,19 +3028,32 @@ public class FloatBallService extends Service
                         dragLastRawY = ev.getRawY(); // 供边缘自动滚动判断
                         int start = panelAppCol.indexOfChild(row);
                         if (start >= 0) {
-                            int appCount = 0;
-                            for (int k = 0; k < panelAppCol.getChildCount(); k++) {
-                                if (panelAppCol.getChildAt(k).getTag() instanceof AppListCache.Entry) appCount++;
+                            int appCount = appItemCount();
+                            int ti;
+                            if (panelCols >= 2) {
+                                // 双列：dx 定列、dy 定行，换算成一维 index
+                                int cw = appCellWidth();
+                                int rh = appRowH();
+                                int startRow = start / 2, startCol = start % 2;
+                                int tRow = Math.max(0, Math.min(startRow + Math.round(dy / rh),
+                                        (appCount - 1) / 2));
+                                int tCol = Math.max(0, Math.min(startCol + Math.round(dx / cw), 1));
+                                ti = Math.max(0, Math.min(tRow * 2 + tCol, appCount - 1));
+                                // 被拖行跟手（clamp 到格子范围）
+                                float[] d = cellDelta(start, ti);
+                                row.setTranslationX(d[0]);
+                                row.setTranslationY(d[1]);
+                            } else {
+                                // 单列：保持原逻辑
+                                float maxDown = (appCount - 1 - start) * rowH;
+                                float maxUp = -start * rowH;
+                                float clampedDy = Math.max(maxUp, Math.min(dy, maxDown));
+                                row.setTranslationY(clampedDy);
+                                ti = Math.max(0, Math.min(start + Math.round(clampedDy / rowH), appCount - 1));
                             }
-                            // 边界 clamp：被拖行最多到第一个/最后一个应用位置
-                            float maxDown = (appCount - 1 - start) * rowH;
-                            float maxUp = -start * rowH;
-                            float clampedDy = Math.max(maxUp, Math.min(dy, maxDown));
-                            row.setTranslationY(clampedDy);
-                            int ti = Math.max(0, Math.min(start + Math.round(clampedDy / rowH), appCount - 1));
                             if (ti != targetIndex[0]) {
                                 targetIndex[0] = ti;
-                                animateSiblings(start, ti, rowH, row);
+                                animateSiblings(start, ti, row);
                             }
                         }
                     }
@@ -2873,8 +3067,9 @@ public class FloatBallService extends Service
                         row.animate().scaleX(1f).scaleY(1f).setDuration(90).start();
                         int start = panelAppCol.indexOfChild(row);
                         final int from = start, to = targetIndex[0];
-                        row.animate().translationY((to - from) * rowH).setDuration(130)
-                                .withEndAction(() -> commitDragReorder(row, from, to, rowH)).start();
+                        float[] d = cellDelta(from, to);
+                        row.animate().translationX(d[0]).translationY(d[1]).setDuration(130)
+                                .withEndAction(() -> commitDragReorder(row, from, to)).start();
                         return true;
                     }
                     return false;
@@ -2912,16 +3107,41 @@ public class FloatBallService extends Service
         return t;
     }
 
-    /** 拖拽时相邻应用行让位：start→target 之间的行整体上移/下移一行（带动画）。 */
-    private void animateSiblings(int start, int target, int rowH, View dragged) {
+    /** 应用格子数量（不含末尾「编辑」/「+」行）。 */
+    private int appItemCount() {
+        int n = 0;
+        if (panelAppCol != null) {
+            for (int k = 0; k < panelAppCol.getChildCount(); k++) {
+                if (panelAppCol.getChildAt(k).getTag() instanceof AppListCache.Entry) n++;
+            }
+        }
+        return n;
+    }
+
+    /** 格子高度。 */
+    private int appRowH() { return (int) dp(40 * panelScale); }
+
+    /** 从 index a 的格子挪到 index b 的格子的位移（单/双列统一：单列时 dx 恒 0）。 */
+    private float[] cellDelta(int a, int b) {
+        int cols = Math.max(1, panelCols);
+        int cw = appCellWidth();
+        int rh = appRowH();
+        int ra = a / cols, ca = a % cols;
+        int rb = b / cols, cb = b % cols;
+        return new float[]{(cb - ca) * cw, (rb - ra) * rh};
+    }
+
+    /** 拖拽让位：start→target 之间的格子各挪一格（单列=上下，双列=含左右）。 */
+    private void animateSiblings(int start, int target, View dragged) {
         if (panelAppCol == null) return;
         for (int k = 0; k < panelAppCol.getChildCount(); k++) {
             View child = panelAppCol.getChildAt(k);
             if (child == dragged || !(child.getTag() instanceof AppListCache.Entry)) continue;
-            float ty = 0f;
-            if (target > start && k > start && k <= target) ty = -rowH;
-            else if (target < start && k >= target && k < start) ty = rowH;
-            child.animate().translationY(ty).setDuration(120).start();
+            float[] d;
+            if (target > start && k > start && k <= target) d = cellDelta(k, k - 1);
+            else if (target < start && k >= target && k < start) d = cellDelta(k, k + 1);
+            else d = new float[]{0f, 0f};
+            child.animate().translationX(d[0]).translationY(d[1]).setDuration(120).start();
         }
     }
 
@@ -2950,18 +3170,29 @@ public class FloatBallService extends Service
                         // 列表滚动了，被拖行视觉位置跟着变，补偿 translationY 保持跟手
                         float curTy = dragged.getTranslationY();
                         int start = panelAppCol.indexOfChild(dragged);
-                        int appCount = 0;
-                        for (int k = 0; k < panelAppCol.getChildCount(); k++) {
-                            if (panelAppCol.getChildAt(k).getTag() instanceof AppListCache.Entry) appCount++;
+                        int appCount = appItemCount();
+                        int ti;
+                        if (panelCols >= 2) {
+                            int cw = appCellWidth(), rh = appRowH();
+                            int startRow = start / 2, startCol = start % 2;
+                            float curTx = dragged.getTranslationX();
+                            int tRow = Math.max(0, Math.min(startRow + Math.round((curTy - moved) / rh),
+                                    (appCount - 1) / 2));
+                            int tCol = Math.max(0, Math.min(startCol + Math.round(curTx / cw), 1));
+                            ti = Math.max(0, Math.min(tRow * 2 + tCol, appCount - 1));
+                            float[] d = cellDelta(start, ti);
+                            dragged.setTranslationX(d[0]);
+                            dragged.setTranslationY(d[1]);
+                        } else {
+                            float maxDown = (appCount - 1 - start) * rowH;
+                            float maxUp = -start * rowH;
+                            float newTy = Math.max(maxUp, Math.min(curTy - moved, maxDown));
+                            dragged.setTranslationY(newTy);
+                            ti = Math.max(0, Math.min(start + Math.round(newTy / rowH), appCount - 1));
                         }
-                        float maxDown = (appCount - 1 - start) * rowH;
-                        float maxUp = -start * rowH;
-                        float newTy = Math.max(maxUp, Math.min(curTy - moved, maxDown));
-                        dragged.setTranslationY(newTy);
-                        int ti = Math.max(0, Math.min(start + Math.round(newTy / rowH), appCount - 1));
                         if (ti != targetIndex[0]) {
                             targetIndex[0] = ti;
-                            animateSiblings(start, ti, rowH, dragged);
+                            animateSiblings(start, ti, dragged);
                         }
                     }
                 }
@@ -2979,14 +3210,16 @@ public class FloatBallService extends Service
     }
 
     /** 拖拽结束：真正把行移到目标 index，清 translation，保存顺序。 */
-    private void commitDragReorder(View dragged, int from, int to, int rowH) {
+    private void commitDragReorder(View dragged, int from, int to) {
         if (panelAppCol == null) return;
         panelAppCol.removeView(dragged);
         int insertAt = Math.max(0, Math.min(to, panelAppCol.getChildCount()));
         panelAppCol.addView(dragged, insertAt);
         for (int k = 0; k < panelAppCol.getChildCount(); k++) {
             panelAppCol.getChildAt(k).setTranslationY(0f);
+            panelAppCol.getChildAt(k).setTranslationX(0f);
         }
+        reindexGridCells(); // 双列：按新顺序重算行列号，视觉位置跟上数据顺序
         List<AppListCache.Entry> order = new ArrayList<>();
         for (int k = 0; k < panelAppCol.getChildCount(); k++) {
             Object tag = panelAppCol.getChildAt(k).getTag();
@@ -3014,14 +3247,37 @@ public class FloatBallService extends Service
         final android.widget.EditText search = new android.widget.EditText(this);
         search.setHint(R.string.panel_add_app_search);
         search.setSingleLine(true);
+        search.setBackgroundResource(R.drawable.search_box_bg);
+        search.setPadding((int) dp(40), (int) dp(12), (int) dp(12), (int) dp(12));
+        search.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_search, 0, 0, 0);
+        search.setCompoundDrawablePadding((int) dp(10));
         box.addView(search, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         final List<AppListCache.Entry> shown = new ArrayList<>(available);
-        final android.widget.ArrayAdapter<String> adapter = new android.widget.ArrayAdapter<String>(
-                this, android.R.layout.simple_list_item_1, labelList(shown));
+        final android.widget.ArrayAdapter<AppListCache.Entry> adapter =
+                new android.widget.ArrayAdapter<AppListCache.Entry>(this, 0, shown) {
+                    @Override public View getView(int position, View convertView, ViewGroup parent) {
+                        View v = convertView;
+                        if (v == null) v = android.view.LayoutInflater.from(this.getContext())
+                                .inflate(R.layout.item_app_single, parent, false);
+                        AppListCache.Entry e = shown.get(position);
+                        ImageView icon = v.findViewById(R.id.appIcon);
+                        TextView label = v.findViewById(R.id.appLabel);
+                        View radio = v.findViewById(R.id.appRadio);
+                        radio.setVisibility(View.GONE); // 点击即添加，不显示单选圈
+                        try {
+                            icon.setImageDrawable(getPackageManager().getApplicationIcon(e.pkg));
+                        } catch (Throwable t) {
+                            icon.setImageResource(R.drawable.ic_launcher);
+                        }
+                        label.setText(e.label);
+                        return v;
+                    }
+                };
         android.widget.ListView listView = new android.widget.ListView(this);
         listView.setAdapter(adapter);
+        listView.setDividerHeight(0); // 去掉分割横线
         box.addView(listView, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, (int) dp(280)));
         listView.setOnItemClickListener((parent, view, which, id) -> {
@@ -3047,8 +3303,6 @@ public class FloatBallService extends Service
                         shown.add(e);
                     }
                 }
-                adapter.clear();
-                adapter.addAll(labelList(shown));
                 adapter.notifyDataSetChanged();
             }
         });
@@ -3084,6 +3338,14 @@ public class FloatBallService extends Service
                 () -> { closeSidePanel(); onClick.run(); }, true, 1f);
     }
 
+    private View makePanelRow(android.graphics.drawable.Drawable icon, Runnable onClick) {
+        return makePanelRowBase(icon, () -> { closeSidePanel(); onClick.run(); }, true, 1f);
+    }
+
+    private View makePanelRow(android.graphics.drawable.Drawable icon, Runnable onClick, boolean tint) {
+        return makePanelRowBase(icon, () -> { closeSidePanel(); onClick.run(); }, tint, 1f);
+    }
+
     /** 面板行（点击不收起面板）——编辑态「+」等用。 */
     private View makePanelRowNoClose(int iconRes, Runnable onClick) {
         return makePanelRowBase(ContextCompat.getDrawable(this, iconRes), onClick, true, 1f);
@@ -3099,7 +3361,7 @@ public class FloatBallService extends Service
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.VERTICAL);
         row.setGravity(Gravity.CENTER);
-        int pad = (int) dp(6 * panelScale);
+        int pad = panelCols >= 2 ? (int) dp(2 * panelScale) : (int) dp(6 * panelScale);
         row.setPadding(pad, pad, pad, pad);
         GradientDrawable itemBg = new GradientDrawable();
         itemBg.setColor(0x00000000);
@@ -3107,7 +3369,7 @@ public class FloatBallService extends Service
         row.setBackground(itemBg); // 按压高亮直接改这个 drawable 的颜色
 
         ImageView iconView = new ImageView(this);
-        int box = (int) dp(24 * panelScale);
+        int box = panelIconBox();
         iconView.setImageDrawable(icon);
         iconView.setScaleX(iconScale);
         iconView.setScaleY(iconScale);

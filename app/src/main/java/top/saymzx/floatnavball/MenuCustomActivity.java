@@ -115,9 +115,10 @@ public class MenuCustomActivity extends AppCompatActivity {
             String binding = items.get(pos);
             String id = ActionRegistry.actionIdOf(binding);
             ActionRegistry.Action action = ActionRegistry.find(id);
-            h.icon.setImageResource(ActionRegistry.iconRes(MenuCustomActivity.this, action));
-            h.icon.setColorFilter(androidx.core.content.ContextCompat.getColor(
-                    MenuCustomActivity.this, R.color.text_primary));
+            h.icon.setImageDrawable(ActionRegistry.iconDrawable(MenuCustomActivity.this, binding));
+            h.icon.setColorFilter(ActionRegistry.A_LAUNCH_APP.equals(id) ? null
+                    : androidx.core.content.ContextCompat.getColor(
+                            MenuCustomActivity.this, R.color.text_primary));
             h.label.setText(ActionRegistry.name(MenuCustomActivity.this, binding));
             // 长按行由 ItemTouchHelper 处理拖拽排序；短按换动作，右侧按钮删除
             h.itemView.setOnClickListener(v ->

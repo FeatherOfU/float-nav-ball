@@ -61,6 +61,7 @@ public class AppearanceActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         imageTab = Prefs.getAppearanceTab(this) == 1;
+        applyTabModes();
         rebuild();
     }
 
@@ -202,9 +203,25 @@ public class AppearanceActivity extends AppCompatActivity {
         b.setOnClickListener(v -> {
             imageTab = (label == R.string.tab_image);
             Prefs.setAppearanceTab(this, imageTab ? 1 : 0);
+            applyTabModes(); // 切 tab 时把各组件切到对应模式（纯色/图片），两 tab 状态独立
             rebuild();
         });
         return b;
+    }
+
+    /** 切 tab：自定义页→有图的组件设 IMAGE；纯色页→所有组件设 SOLID。图路径始终保留。 */
+    private void applyTabModes() {
+        String[] ids = {"ball", "menu", "panel", "recall"};
+        for (String id : ids) {
+            String modeKey = modeKeyFor(id);
+            if (imageTab) {
+                if (Prefs.getImagePath(this, imgKeyFor(id)) != null) {
+                    Prefs.setMode(this, modeKey, Prefs.MODE_IMAGE);
+                }
+            } else {
+                Prefs.setMode(this, modeKey, Prefs.MODE_SOLID);
+            }
+        }
     }
 
     // ================= 纯色页 =================

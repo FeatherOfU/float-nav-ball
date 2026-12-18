@@ -5,6 +5,7 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ArrayAdapter;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
@@ -138,32 +139,84 @@ public final class ActionPicker {
             Toast.makeText(ctx, R.string.panel_no_apps, Toast.LENGTH_SHORT).show();
             return;
         }
-        String[] labels = new String[apps.size()];
-        for (int i = 0; i < apps.size(); i++) labels[i] = apps.get(i).label;
         String curParam = ActionRegistry.paramOf(currentBinding);
-        int checked = -1;
-        for (int i = 0; i < apps.size(); i++) if (apps.get(i).pkg.equals(curParam)) checked = i;
-        // 固定高度可滚动，避免应用多时撑满屏幕、底部看不全
-        ListView list = new ListView(ctx);
-        list.setAdapter(new android.widget.ArrayAdapter<String>(
-                ctx, android.R.layout.simple_list_item_single_choice, labels));
-        list.setChoiceMode(ListView.CHOICE_MODE_SINGLE);
-        if (checked >= 0) list.setItemChecked(checked, true);
-        list.setDividerHeight(0);
+
+        // 搜索框（圆角浅灰底 + 搜索图标）
+        int pad = (int) (16 * ctx.getResources().getDisplayMetrics().density);
         LinearLayout box = new LinearLayout(ctx);
         box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(pad, pad, pad, 0);
+        android.widget.EditText search = new android.widget.EditText(ctx);
+        search.setHint(R.string.panel_add_app_search);
+        search.setSingleLine(true);
+        search.setBackgroundResource(R.drawable.search_box_bg);
+        search.setPadding((int) (40 * ctx.getResources().getDisplayMetrics().density), pad, pad, pad);
+        search.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_search, 0, 0, 0);
+        search.setCompoundDrawablePadding((int) (10 * ctx.getResources().getDisplayMetrics().density));
+        box.addView(search, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        final List<AppListCache.Entry> shown = new ArrayList<>(apps);
+        final AppSingleAdapter adapter = new AppSingleAdapter(ctx, shown, curParam);
+        ListView list = new ListView(ctx);
+        list.setAdapter(adapter);
+        list.setDividerHeight(0);
         box.addView(list, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dialogListHeight(ctx)));
+
+        search.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            public void onTextChanged(CharSequence s, int a, int b, int c) {
+                String q = s.toString().trim().toLowerCase();
+                shown.clear();
+                for (AppListCache.Entry e : apps) {
+                    if (q.isEmpty() || e.label.toLowerCase().contains(q)
+                            || e.pkg.toLowerCase().contains(q)) shown.add(e);
+                }
+                adapter.notifyDataSetChanged();
+            }
+            public void afterTextChanged(android.text.Editable s) {}
+        });
+
         final AlertDialog dialog = rounded(new AlertDialog.Builder(ctx)
                 .setTitle(R.string.act_launch_app)
                 .setView(box)
                 .setNegativeButton(R.string.cancel, null)
         );
         list.setOnItemClickListener((parent, view, w, id) -> {
-            callback.onPicked(ActionRegistry.makeBinding(ActionRegistry.A_LAUNCH_APP, apps.get(w).pkg));
+            callback.onPicked(ActionRegistry.makeBinding(ActionRegistry.A_LAUNCH_APP, shown.get(w).pkg));
             dialog.dismiss();
         });
         dialog.show();
+    }
+
+    /** 启动应用弹窗的应用行：真实图标 + 名字 + 单选圈。 */
+    private static class AppSingleAdapter extends android.widget.ArrayAdapter<AppListCache.Entry> {
+        private final android.content.Context ctx;
+        private final List<AppListCache.Entry> items;
+        private final String checkedPkg;
+        AppSingleAdapter(android.content.Context ctx, List<AppListCache.Entry> items, String checkedPkg) {
+            super(ctx, 0, items);
+            this.ctx = ctx;
+            this.items = items;
+            this.checkedPkg = checkedPkg;
+        }
+        @Override public View getView(int position, View convertView, ViewGroup parent) {
+            View v = convertView;
+            if (v == null) v = LayoutInflater.from(ctx).inflate(R.layout.item_app_single, parent, false);
+            AppListCache.Entry e = items.get(position);
+            ImageView icon = v.findViewById(R.id.appIcon);
+            TextView label = v.findViewById(R.id.appLabel);
+            android.widget.RadioButton radio = v.findViewById(R.id.appRadio);
+            try {
+                icon.setImageDrawable(ctx.getPackageManager().getApplicationIcon(e.pkg));
+            } catch (Throwable t) {
+                icon.setImageResource(R.drawable.ic_launcher);
+            }
+            label.setText(e.label);
+            radio.setVisibility(View.GONE); // 点击即选中，不显示单选圈，保持整洁
+            return v;
+        }
     }
 
     private static void pickVolume(final Activity ctx, String currentBinding, final OnPicked callback) {

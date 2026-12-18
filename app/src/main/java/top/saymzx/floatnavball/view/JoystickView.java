@@ -52,6 +52,7 @@ public class JoystickView extends View {
     private String actionIconKey;
     private Bitmap actionIconBitmap;
     private String cachedIconKey;   // 缓存命中判断：iconKey 不变则复用 bitmap
+    private boolean actionIconIsApp = false; // 真实应用图标不染色，矢量图标才染色
     private boolean cancelMode = false; // 转满一圈回中心：显示红叉提示"松手取消"
 
     public JoystickView(Context context) {
@@ -97,7 +98,13 @@ public class JoystickView extends View {
 
     /** 设置摇杆头图标（当前方向松手将执行的动作）；iconKey 为 null/空则画三条横线。 */
     public void setActionIcon(String iconKey) {
+        setActionIcon(iconKey, null);
+    }
+
+    /** pkg 非空时用真实应用图标（启动应用动作），否则按 iconKey 走图标风格。 */
+    public void setActionIcon(String iconKey, String pkg) {
         String key = (iconKey == null || iconKey.isEmpty()) ? null : iconKey;
+        String cacheKey = (pkg != null && !pkg.isEmpty()) ? "app:" + pkg : key;
         if (key == null) {
             if (actionIconKey == null) return;
             actionIconKey = null;
@@ -105,18 +112,24 @@ public class JoystickView extends View {
             invalidate();
             return;
         }
-        if (key.equals(cachedIconKey) && actionIconBitmap != null) {
+        if (cacheKey.equals(cachedIconKey) && actionIconBitmap != null) {
             // 同一个图标，复用 bitmap
-            if (!key.equals(actionIconKey)) {
-                actionIconKey = key;
+            if (!cacheKey.equals(actionIconKey)) {
+                actionIconKey = cacheKey;
                 invalidate();
             }
             return;
         }
         // 按当前图标风格解析 drawable，转成 Bitmap 缓存
+        actionIconIsApp = (pkg != null && !pkg.isEmpty());
         try {
-            int resId = IconSet.resolve(getContext(), key);
-            Drawable d = ContextCompat.getDrawable(getContext(), resId);
+            Drawable d;
+            if (pkg != null && !pkg.isEmpty()) {
+                d = getContext().getPackageManager().getApplicationIcon(pkg);
+            } else {
+                int resId = IconSet.resolve(getContext(), key);
+                d = ContextCompat.getDrawable(getContext(), resId);
+            }
             if (d != null) {
                 int size = (int) dp(48);
                 Bitmap bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
@@ -124,12 +137,12 @@ public class JoystickView extends View {
                 d.setBounds(0, 0, size, size);
                 d.draw(c);
                 actionIconBitmap = bmp;
-                cachedIconKey = key;
+                cachedIconKey = cacheKey;
             }
         } catch (Throwable ignored) {
             actionIconBitmap = null;
         }
-        actionIconKey = key;
+        actionIconKey = cacheKey;
         invalidate();
     }
 
@@ -206,16 +219,21 @@ public class JoystickView extends View {
             return;
         }
         if (actionIconKey != null && actionIconBitmap != null) {
-            // 动作图标：染色成当前图标色，居中画在摇杆头
             float iconSize = r * 1.0f;
             android.graphics.RectF dst = new android.graphics.RectF(
                     cx - iconSize / 2f, cy - iconSize / 2f,
                     cx + iconSize / 2f, cy + iconSize / 2f);
-            // iconPaint 当前颜色已带 appear 的 alpha，直接用它染色，淡入一致
-            iconPaint.setColorFilter(new PorterDuffColorFilter(
-                    iconPaint.getColor(), PorterDuff.Mode.SRC_IN));
-            canvas.drawBitmap(actionIconBitmap, null, dst, iconPaint);
-            iconPaint.setColorFilter(null);
+            if (actionIconIsApp) {
+                // 真实应用图标：保持原色不染色（iconPaint 颜色已带 appear 的 alpha）
+                iconPaint.setColorFilter(null);
+                canvas.drawBitmap(actionIconBitmap, null, dst, iconPaint);
+            } else {
+                // 矢量图标：染色成当前图标色，居中画在摇杆头
+                iconPaint.setColorFilter(new PorterDuffColorFilter(
+                        iconPaint.getColor(), PorterDuff.Mode.SRC_IN));
+                canvas.drawBitmap(actionIconBitmap, null, dst, iconPaint);
+                iconPaint.setColorFilter(null);
+            }
             return;
         }
         // 默认：三条横线

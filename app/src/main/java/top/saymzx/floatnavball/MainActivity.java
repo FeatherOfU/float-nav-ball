@@ -162,6 +162,8 @@ public class MainActivity extends AppCompatActivity {
 
     private void setupPanelApps() {
         binding.btnPanelApps.setOnClickListener(v -> showPanelAppsDialog());
+        binding.rowPanelLayout.setOnClickListener(v ->
+                startActivity(new Intent(this, PanelLayoutActivity.class)));
     }
 
     private void showPanelAppsDialog() {
@@ -443,23 +445,43 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void setupPanelSize() {
-        binding.sliderPanelWidth.setValueFrom(Prefs.MIN_PANEL_WIDTH_DP);
-        binding.sliderPanelWidth.setValueTo(Prefs.MAX_PANEL_WIDTH_DP);
-        binding.sliderPanelWidth.setStepSize(1f);
-        binding.sliderPanelWidth.setValue(Math.round(Prefs.getPanelWidthDp(this)));
-        binding.sliderPanelWidth.addOnChangeListener((s, v, fromUser) -> {
-            if (fromUser) { Prefs.setPanelWidthDp(this, v); refreshPreview("panel"); }
+        binding.sliderPanelScale.setStepSize(0.05f);
+        binding.sliderPanelScale.addOnChangeListener((s, v, fromUser) -> {
+            if (fromUser) { Prefs.setPanelScale(this, v); refreshPreview("panel_scale"); }
         });
-        bindPreview(binding.sliderPanelWidth, "panel");
+        bindPreview(binding.sliderPanelScale, "panel_scale");
 
-        binding.sliderPanelHeight.setValueFrom(Math.round(Prefs.MIN_PANEL_HEIGHT_PCT * 100f));
-        binding.sliderPanelHeight.setValueTo(Math.round(Prefs.MAX_PANEL_HEIGHT_PCT * 100f));
-        binding.sliderPanelHeight.setStepSize(1f);
-        binding.sliderPanelHeight.setValue(Math.round(Prefs.getPanelHeightPct(this) * 100f));
-        binding.sliderPanelHeight.addOnChangeListener((s, v, fromUser) -> {
-            if (fromUser) { Prefs.setPanelHeightPct(this, v / 100f); refreshPreview("panel"); }
+        binding.sliderPanelWidth.setStepSize(1f);
+        binding.sliderPanelWidth.addOnChangeListener((s, v, fromUser) -> {
+            if (fromUser) { Prefs.setPanelWidthDp(this, v); refreshPreview("panel_width"); }
         });
-        bindPreview(binding.sliderPanelHeight, "panel");
+        bindPreview(binding.sliderPanelWidth, "panel_width");
+
+        binding.sliderPanelHeight.setStepSize(1f);
+        binding.sliderPanelHeight.addOnChangeListener((s, v, fromUser) -> {
+            if (fromUser) { Prefs.setPanelHeightPct(this, v / 100f); refreshPreview("panel_height"); }
+        });
+        bindPreview(binding.sliderPanelHeight, "panel_height");
+
+        refreshPanelSliderRanges();
+    }
+
+    /** 三个面板滑条的范围与当前值随单/双列模式切换（各自安全范围 + 各自保存的值）。 */
+    private void refreshPanelSliderRanges() {
+        float[] sr = Prefs.panelScaleRange(this);
+        binding.sliderPanelScale.setValueFrom(sr[0]);
+        binding.sliderPanelScale.setValueTo(sr[1]);
+        binding.sliderPanelScale.setValue(Prefs.getPanelScale(this));
+
+        float[] wr = Prefs.panelWidthRange(this);
+        binding.sliderPanelWidth.setValueFrom(wr[0]);
+        binding.sliderPanelWidth.setValueTo(wr[1]);
+        binding.sliderPanelWidth.setValue(Math.round(Prefs.getPanelWidthDp(this)));
+
+        float[] hr = Prefs.panelHeightRange(this);
+        binding.sliderPanelHeight.setValueFrom(Math.round(hr[0] * 100f));
+        binding.sliderPanelHeight.setValueTo(Math.round(hr[1] * 100f));
+        binding.sliderPanelHeight.setValue(Math.round(Prefs.getPanelHeightPct(this) * 100f));
     }
 
     private void setupSliders() {
@@ -564,12 +586,41 @@ public class MainActivity extends AppCompatActivity {
         refreshNavModeButtons();
         refreshBallPreview();
         refreshEdgeButtons();
+        refreshPanelSliderRanges(); // 单/双列模式可能在面板布局页改过，回来时同步滑条范围与值
+        showCrashLogIfAny();
         // 保险：已启用但服务没在跑（被杀/重装/开机漏启）时，打开应用即复活悬浮球
         if (Prefs.isEnabled(this) && !FloatBallService.isRunning()
                 && Settings.canDrawOverlays(this)) {
             ContextCompat.startForegroundService(this,
                     new Intent(this, FloatBallService.class));
         }
+    }
+
+    /** 诊断用：若上次闪退留下堆栈，弹窗显示并可复制，便于把真机专有崩溃发回定位。 */
+    private void showCrashLogIfAny() {
+        String log = Prefs.getCrashLog(this);
+        if (log == null || log.isEmpty()) return;
+        Prefs.clearCrashLog(this);
+        final android.widget.EditText tv = new android.widget.EditText(this);
+        tv.setText(log);
+        tv.setInputType(android.text.InputType.TYPE_NULL);
+        tv.setTextIsSelectable(true);
+        tv.setTextSize(11f);
+        int pad = (int) (12 * getResources().getDisplayMetrics().density);
+        tv.setPadding(pad, pad, pad, pad);
+        new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("捕获到一次闪退日志")
+                .setMessage("请把下面的内容复制发给我（可滚动到底）：")
+                .setView(tv)
+                .setPositiveButton("复制日志", (d, w) -> {
+                    android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                            getSystemService(CLIPBOARD_SERVICE);
+                    if (cm != null) cm.setPrimaryClip(
+                            android.content.ClipData.newPlainText("crash", log));
+                    Toast.makeText(this, "已复制", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("关闭", null)
+                .show();
     }
 
     private void refreshPermissionStatus() {

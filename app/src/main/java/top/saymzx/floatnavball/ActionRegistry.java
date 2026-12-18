@@ -36,6 +36,7 @@ public final class ActionRegistry {
     public static final String A_SIDE_PANEL = "side_panel";
     public static final String A_OPEN_MENU = "open_menu";
     public static final String A_APP_SETTINGS = "app_settings";
+    public static final String A_SYSTEM_SETTINGS = "system_settings";
     public static final String A_LAUNCH_APP = "launch_app";
     public static final String A_TORCH = "torch";
     public static final String A_VOLUME = "volume";
@@ -77,6 +78,7 @@ public final class ActionRegistry {
             new Action(A_SIDE_PANEL, R.string.action_side_panel, R.drawable.ic_panel, "panel", 0, false),
             new Action(A_OPEN_MENU, R.string.act_open_menu, R.drawable.ic_menu_lines, "menu_lines", 0, false),
             new Action(A_APP_SETTINGS, R.string.act_app_settings, R.drawable.ic_settings, "settings", 0, false),
+            new Action(A_SYSTEM_SETTINGS, R.string.act_system_settings, R.drawable.ic_settings, "settings", 0, false),
             new Action(A_LAUNCH_APP, R.string.act_launch_app, R.drawable.ic_home, "home", 0, false),
             new Action(A_TORCH, R.string.act_torch, R.drawable.ic_torch, "torch", 0, false),
             new Action(A_VOLUME, R.string.act_volume, R.drawable.ic_volume, "volume", 0, false)
@@ -86,6 +88,21 @@ public final class ActionRegistry {
     public static int iconRes(Context ctx, Action action) {
         if (action == null) return R.drawable.ic_settings;
         return IconSet.resolve(ctx, action.iconKey);
+    }
+
+    /** 绑定串对应的图标 Drawable：启动应用动作显示真实应用图标，其余按图标风格。 */
+    public static android.graphics.drawable.Drawable iconDrawable(Context ctx, String binding) {
+        String id = actionIdOf(binding);
+        if (A_LAUNCH_APP.equals(id)) {
+            String pkg = paramOf(binding);
+            if (pkg != null && !pkg.isEmpty()) {
+                try {
+                    android.graphics.drawable.Drawable d = ctx.getPackageManager().getApplicationIcon(pkg);
+                    if (d != null) return d;
+                } catch (Throwable ignored) { }
+            }
+        }
+        return androidx.core.content.ContextCompat.getDrawable(ctx, iconRes(ctx, find(id)));
     }
 
     private ActionRegistry() {}
@@ -199,6 +216,9 @@ public final class ActionRegistry {
                 case A_APP_SETTINGS:
                     if (ctx instanceof AppSettingsHost) ((AppSettingsHost) ctx).openAppSettings();
                     break;
+                case A_SYSTEM_SETTINGS:
+                    if (ctx instanceof SystemSettingsHost) ((SystemSettingsHost) ctx).openSystemSettings();
+                    break;
                 case A_LAUNCH_APP:
                     launchApp(ctx, param);
                     break;
@@ -223,6 +243,7 @@ public final class ActionRegistry {
     /** 应用内动作的宿主接口，避免 ActionRegistry 直接依赖 Service 的私有方法。 */
     public interface SidePanelHost { void openSidePanel(); }
     public interface AppSettingsHost { void openAppSettings(); }
+    public interface SystemSettingsHost { void openSystemSettings(); }
     public interface OpenMenuHost { void openBallMenu(); }
 
     private static void launchApp(Context ctx, String pkg) {

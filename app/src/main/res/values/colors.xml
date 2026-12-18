@@ -9,8 +9,9 @@
     <color name="text_primary">#1C1E23</color>
     <color name="text_secondary">#676D77</color>
     <color name="card_bg">#FFFFFF</color>
-    <!-- 卡片描边：极浅灰，替代重阴影，做出轻盈的卡片层次 -->
-    <color name="card_stroke">#ECEEF1</color>
+    <!-- 卡片描边：试验去描边（设为透明）；分隔线另用 divider_line 保留 -->
+    <color name="card_stroke">#00ECEEF1</color>
+    <color name="divider_line">#ECEEF1</color>
     <!-- 三级文字：比 text_secondary 更浅，用于辅助说明 -->
     <color name="text_tertiary">#9AA0A8</color>
     <color name="green_ok">#1E9E5A</color>

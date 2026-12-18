@@ -627,6 +627,18 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="14dp"
+                        android:text="@string/panel_scale_label" />
+
+                    <com.google.android.material.slider.Slider
+                        android:id="@+id/sliderPanelScale"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content" />
+
+                    <TextView
+                        style="@style/BodyText"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
                         android:text="@string/panel_width_label" />
 
                     <com.google.android.material.slider.Slider
@@ -657,6 +669,48 @@
                         android:id="@+id/sliderPanelAlpha"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content" />
+
+                    <!-- 面板布局与快捷选项入口 -->
+                    <LinearLayout
+                        android:id="@+id/rowPanelLayout"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:foreground="@drawable/card_header_ripple"
+                        android:background="@drawable/setting_row_bg"
+                        android:padding="12dp">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                style="@style/SectionTitle"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/panel_layout_title" />
+
+                            <TextView
+                                style="@style/CaptionText"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="@string/panel_layout_subtitle" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="›"
+                            android:textColor="@color/text_tertiary"
+                            android:textSize="20sp" />
+                    </LinearLayout>
 
                 </LinearLayout>
             </LinearLayout>

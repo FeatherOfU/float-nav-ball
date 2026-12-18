@@ -64,6 +64,12 @@
             android:exported="false"
             android:label="@string/menu_custom_title" />
 
+        <!-- 面板布局与快捷选项页 -->
+        <activity
+            android:name=".PanelLayoutActivity"
+            android:exported="false"
+            android:label="@string/panel_layout_title" />
+
         <!-- 外观设置页 -->
         <activity
             android:name=".AppearanceActivity"
