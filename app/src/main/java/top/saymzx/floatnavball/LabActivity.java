@@ -21,6 +21,8 @@ public class LabActivity extends AppCompatActivity {
                 startActivity(new Intent(this, ShakeSettingsActivity.class)));
         findViewById(R.id.rowBackTap).setOnClickListener(v ->
                 startActivity(new Intent(this, BackTapSettingsActivity.class)));
+        findViewById(R.id.rowTilt).setOnClickListener(v ->
+                startActivity(new Intent(this, TiltSettingsActivity.class)));
     }
 
     @Override

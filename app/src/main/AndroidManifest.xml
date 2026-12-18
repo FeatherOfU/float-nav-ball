@@ -94,6 +94,12 @@
             android:exported="false"
             android:label="@string/lab_backtap" />
 
+        <!-- 倾斜推力设置页 -->
+        <activity
+            android:name=".TiltSettingsActivity"
+            android:exported="false"
+            android:label="@string/tilt_title" />
+
 
 
 

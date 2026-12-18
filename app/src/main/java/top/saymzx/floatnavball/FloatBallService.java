@@ -233,6 +233,36 @@ public class FloatBallService extends Service
     private float backPulsePeak = 0f;                 // 脉冲峰值偏离
     private float backPulseMinAz = 9.8f;              // 脉冲期间观测到的最小 Z（判姿态：背面朝天为负）
     private boolean faceDownLocked = false;           // 姿态翻转：已翻到背面朝天，等翻回来才解锁
+
+    // ---------------------------------------------------------------- #35 体感移动（先拿平，再慢倾斜）
+    private static final float TILT_LEVEL_TOL = 5f;        // 判定"拿平"的容差（度，相对校准基准）
+    private static final long TILT_LEVEL_HOLD_MS = 400L;   // 保持拿平多久进入就绪
+    private static final float TILT_START_ANGLE = 7f;      // 开始移动的角度
+    private static final float TILT_MAX_ANGLE = 25f;       // 超过此角度判定误触，不动
+    private static final float TILT_MAX_RATE = 90f;        // 角速度上限（度/秒），超过判定太猛
+
+    // 持续模式：传感器回调更新目标速度，Choreographer 帧循环平滑推进
+    private boolean tiltContinuous = false;
+    private int tiltContinuousToken = 0;
+    private float tiltContVelX = 0f, tiltContVelY = 0f;     // 当前速度（平滑逼近目标）
+    private float tiltTargetVelX = 0f, tiltTargetVelY = 0f; // 目标速度（传感器给定）
+    private long tiltContLastNanos = 0L;
+    private boolean tiltEdgeTouching = false;               // 是否已贴边（防贴边连震）
+
+    private Sensor tiltSensor;
+    private boolean tiltSensorRegistered = false;
+    private final SensorEventListener tiltListener = new SensorEventListener() {
+        @Override public void onSensorChanged(SensorEvent e) { onTiltSensor(e); }
+        @Override public void onAccuracyChanged(Sensor sensor, int accuracy) { }
+    };
+    private final float[] tiltRotMatrix = new float[9];
+    private final float[] tiltOrientation = new float[3];
+    private boolean tiltArmed = false;          // 已拿平并就绪，可推一次
+    private long tiltStableSinceMs = 0L;        // 开始保持拿平的时间
+    private long tiltLastSampleMs = 0L;         // 上一帧采样时间（算角速度）
+    private float tiltLastPitch = 0f, tiltLastRoll = 0f;
+    private long lastFlingEdgeVibrateMs = 0L;   // 主球惯性撞边防连震
+
     private final SensorEventListener shakeListener = new SensorEventListener() {
         @Override public void onSensorChanged(SensorEvent e) {
             onShakeSensor(e);
@@ -542,6 +572,11 @@ public class FloatBallService extends Service
                 || Prefs.KEY_SHAKE_MODE.equals(key) || Prefs.KEY_SHAKE_SENSITIVITY.equals(key)
                 || Prefs.KEY_SHAKE_ELASTICITY.equals(key) || Prefs.KEY_DOUBLE_TAP_BACK.equals(key)) {
             refreshShakeSensor(); // 甩动/翻转换边设置实时生效
+        } else if (Prefs.KEY_TILT_ENABLED.equals(key) || Prefs.KEY_TILT_NORMAL.equals(key)
+                || Prefs.KEY_TILT_EDGE.equals(key) || Prefs.KEY_TILT_RECALL.equals(key)
+                || Prefs.KEY_TILT_CALIBRATED.equals(key)) {
+            stopTiltContinuous(); // 开关变化先停持续移动
+            refreshTiltSensor(); // 体感移动设置实时生效
         }
     }
 
@@ -787,6 +822,7 @@ public class FloatBallService extends Service
 
                         if (!dragging && (Math.abs(dx) > touchSlop || Math.abs(dy) > touchSlop)) {
                             dragging = true;
+                            stopTiltContinuous(); // 手动拖拽打断体感持续移动
                             longPressHandler.removeCallbacks(longPressRunnable);
                             if (menuOpen) removeMenu();
                         }
@@ -1246,6 +1282,215 @@ public class FloatBallService extends Service
             catch (Throwable ignored) { }
             shakeSensorRegistered = false;
         }
+        refreshTiltSensor();
+    }
+
+    /** 倾斜推力：球启用 + 功能开 + 已校准 + 任一状态勾选 → 注册旋转矢量。 */
+    private boolean tiltSensorWanted() {
+        if (!Prefs.isEnabled(this)) return false;
+        if (!Prefs.isTiltEnabled(this) || !Prefs.isTiltCalibrated(this)) return false;
+        return Prefs.isTiltStateOn(this, Prefs.KEY_TILT_NORMAL)
+                || Prefs.isTiltStateOn(this, Prefs.KEY_TILT_EDGE)
+                || Prefs.isTiltStateOn(this, Prefs.KEY_TILT_RECALL);
+    }
+
+    private boolean tiltAllowedForState() {
+        if (!Prefs.isTiltEnabled(this) || !Prefs.isTiltCalibrated(this)) return false;
+        if (ballState == STATE_NORMAL) return Prefs.isTiltStateOn(this, Prefs.KEY_TILT_NORMAL);
+        if (ballState == STATE_EDGE)    return Prefs.isTiltStateOn(this, Prefs.KEY_TILT_EDGE);
+        if (ballState == STATE_HIDDEN)  return Prefs.isTiltStateOn(this, Prefs.KEY_TILT_RECALL);
+        return false;
+    }
+
+    private void refreshTiltSensor() {
+        boolean want = tiltSensorWanted();
+        if (want && !tiltSensorRegistered) {
+            try {
+                if (sensorManager == null) {
+                    sensorManager = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
+                }
+                if (sensorManager != null) {
+                    tiltSensor = sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
+                    if (tiltSensor != null) {
+                        sensorManager.registerListener(tiltListener, tiltSensor,
+                                SensorManager.SENSOR_DELAY_GAME);
+                        tiltSensorRegistered = true;
+                        tiltArmed = false;
+                        tiltStableSinceMs = 0L;
+                        tiltLastSampleMs = 0L;
+                    }
+                }
+            } catch (Throwable ignored) {
+                tiltSensorRegistered = false;
+            }
+        } else if (!want && tiltSensorRegistered) {
+            stopTiltContinuous();
+            try { if (sensorManager != null) sensorManager.unregisterListener(tiltListener); }
+            catch (Throwable ignored) { }
+            tiltSensorRegistered = false;
+            tiltArmed = false;
+            tiltStableSinceMs = 0L;
+        }
+    }
+
+    /** 体感移动：拿平→就绪(轻震)；推力模式推一次、持续模式持续移动；太猛/角度过大→取消。 */
+    private void onTiltSensor(SensorEvent e) {
+        if (!tiltSensorRegistered || e.values == null || e.values.length < 4) return;
+        if (!tiltAllowedForState()) return;
+        if (dragging || gestureArmed || previewMode || flinging || shakeThrowing) return;
+
+        SensorManager.getRotationMatrixFromVector(tiltRotMatrix, e.values);
+        SensorManager.getOrientation(tiltRotMatrix, tiltOrientation);
+        float pitch = (float) Math.toDegrees(tiltOrientation[1]);
+        float roll = (float) Math.toDegrees(tiltOrientation[2]);
+
+        long now = System.currentTimeMillis();
+        float[] cal = Prefs.getTiltCalibration(this);
+        float dp = pitch - cal[0];
+        float dr = roll - cal[1];
+        if (dp > 180f) dp -= 360f; else if (dp < -180f) dp += 360f;
+        if (dr > 180f) dr -= 360f; else if (dr < -180f) dr += 360f;
+
+        // 角速度（度/秒）用于识别"慢慢倾斜" vs "正常拿手机"
+        float rate = 0f;
+        if (tiltLastSampleMs > 0L) {
+            float dt = (now - tiltLastSampleMs) / 1000f;
+            if (dt > 0.001f && dt < 0.5f) {
+                rate = (float) (Math.hypot(pitch - tiltLastPitch, roll - tiltLastRoll) / dt);
+            }
+        }
+        tiltLastPitch = pitch;
+        tiltLastRoll = roll;
+        tiltLastSampleMs = now;
+
+        boolean level = Math.abs(dp) <= TILT_LEVEL_TOL && Math.abs(dr) <= TILT_LEVEL_TOL;
+        if (level) {
+            setTiltTarget(0f, 0f); // 拿平：目标归零，由帧循环平滑减速停下
+            if (tiltStableSinceMs == 0L) tiltStableSinceMs = now;
+            if (!tiltArmed && now - tiltStableSinceMs >= TILT_LEVEL_HOLD_MS) {
+                tiltArmed = true;
+                vibrateSnap(); // 就绪反馈：现在可以倾斜移球了
+            }
+            return;
+        }
+
+        // 离开水平姿态
+        tiltStableSinceMs = 0L;
+        if (!tiltArmed) return;
+
+        float angle = (float) Math.hypot(dp, dr);
+        if (angle > TILT_MAX_ANGLE || rate > TILT_MAX_RATE) {
+            // 动作太猛或角度过大：判定为正常使用手机，取消就绪
+            tiltArmed = false;
+            stopTiltContinuous();
+            return;
+        }
+        if (angle < TILT_START_ANGLE) { setTiltTarget(0f, 0f); return; }
+
+        // roll→左右，pitch→上下；校准基准已扣除
+        // 实测默认 pitch 方向与直觉相反：前倾(pitch 增大)应让球往下滑，故取负
+        float vx = dr;
+        float vy = -dp;
+        if (Prefs.isTiltFlipX(this)) vx = -vx;
+        if (Prefs.isTiltFlipY(this)) vy = -vy;
+        float norm = (float) Math.hypot(vx, vy);
+        if (norm < 0.001f) { setTiltTarget(0f, 0f); return; }
+        vx /= norm; vy /= norm;
+
+        // 速度随角度与力度增大；只设目标速度，由帧循环平滑逼近，起步/转向/停下都柔和
+        float speed = dp(240) + (Prefs.getTiltStrength(this) / 100f) * dp(900);
+        speed *= 0.6f + 0.4f * Math.min(angle / TILT_MAX_ANGLE, 1f);
+        setTiltTarget(vx * speed, vy * speed);
+    }
+
+    /** 体感移动每帧：当前速度平滑逼近目标速度（起步/转向/停下都柔和），钳在屏幕内；停后记位置并重排回睡。 */
+    private void tiltContinuousStep(long frameTimeNanos, final int token) {
+        if (!tiltContinuous || token != tiltContinuousToken || !ballAttached) return;
+        if (tiltContLastNanos == 0L) {
+            tiltContLastNanos = frameTimeNanos;
+            postTiltContinuousFrame(token);
+            return;
+        }
+        float dt = (frameTimeNanos - tiltContLastNanos) / 1_000_000_000f;
+        tiltContLastNanos = frameTimeNanos;
+        dt = Math.max(0.001f, Math.min(dt, 0.05f));
+
+        // 指数平滑：tau≈90ms，速度不会突变，手感更绵密、不生硬
+        float k = 1f - (float) Math.exp(-dt / 0.09f);
+        tiltContVelX += (tiltTargetVelX - tiltContVelX) * k;
+        tiltContVelY += (tiltTargetVelY - tiltContVelY) * k;
+
+        // 目标为 0 且已基本停住：收尾（保存位置 + 重排回睡），避免空转耗电
+        if (tiltTargetVelX == 0f && tiltTargetVelY == 0f
+                && Math.abs(tiltContVelX) < dp(4) && Math.abs(tiltContVelY) < dp(4)) {
+            tiltContinuous = false;
+            tiltContinuousToken++;
+            tiltEdgeTouching = false;
+            runOnUiThreadForShake(() -> {
+                if (ballAttached) {
+                    saveBallPositionRel();
+                    scheduleAutoHideIfNeeded();
+                }
+            });
+            return;
+        }
+
+        float nx = curBallX + tiltContVelX * dt;
+        float ny = curBallY + tiltContVelY * dt;
+        float maxX = screenW - ballSizePx;
+        float maxY = screenH - ballSizePx;
+        boolean touching = nx <= 0f || nx >= maxX || ny <= 0f || ny >= maxY;
+        curBallX = Math.max(0f, Math.min(nx, maxX));
+        curBallY = Math.max(0f, Math.min(ny, maxY));
+        // 刚碰到边缘震一下；顶在边上不连震，离开再撞才再震
+        if (touching && !tiltEdgeTouching) vibrateSnap();
+        tiltEdgeTouching = touching;
+        updateBallWindow();
+        postTiltContinuousFrame(token);
+    }
+
+    private void postTiltContinuousFrame(final int token) {
+        choreographer.postFrameCallback(t -> {
+            if (token == tiltContinuousToken && tiltContinuous) tiltContinuousStep(t, token);
+        });
+    }
+
+    /** 设置目标速度（传感器线程调用，切主线程执行）；已在移动则只更新目标，起步由帧循环平滑。 */
+    private void setTiltTarget(final float vx, final float vy) {
+        tiltTargetVelX = vx;
+        tiltTargetVelY = vy;
+        // 目标为 0 且未在移动：无需启动
+        if (vx == 0f && vy == 0f && !tiltContinuous) return;
+        if (tiltContinuous) return;
+        runOnUiThreadForShake(() -> {
+            if (!Prefs.isEnabled(this) || !Settings.canDrawOverlays(this)) return;
+            if (ballState != STATE_NORMAL) showBall(true);
+            cancelMotion();
+            tiltContinuous = true;
+            tiltContVelX = 0f; // 从静止起步，帧循环平滑加速
+            tiltContVelY = 0f;
+            final int token = ++tiltContinuousToken;
+            tiltContLastNanos = 0L;
+            postTiltContinuousFrame(token);
+        });
+    }
+
+    /** 停止持续移动（拿平/误触/关闭时）。 */
+    private void stopTiltContinuous() {
+        if (!tiltContinuous) return;
+        tiltContinuous = false;
+        tiltContinuousToken++;
+        tiltEdgeTouching = false;
+        tiltTargetVelX = 0f;
+        tiltTargetVelY = 0f;
+        tiltContVelX = 0f;
+        tiltContVelY = 0f;
+        runOnUiThreadForShake(() -> {
+            if (ballAttached) {
+                saveBallPositionRel();
+                scheduleAutoHideIfNeeded();
+            }
+        });
     }
 
     /** 传感器事件分发：加速度计三轴→翻转换边；平面加速度→甩动召唤。 */
@@ -1561,6 +1806,13 @@ public class FloatBallService extends Service
         if (curBallX > maxX) { curBallX = maxX; velX = -velX * BOUNCE_FACTOR; bounced = true; }
         if (curBallY < minY) { curBallY = minY; velY = -velY * BOUNCE_FACTOR; bounced = true; }
         if (curBallY > maxY) { curBallY = maxY; velY = -velY * BOUNCE_FACTOR; bounced = true; }
+        if (bounced) {
+            long now = System.currentTimeMillis();
+            if (now - lastFlingEdgeVibrateMs > 70) {
+                lastFlingEdgeVibrateMs = now;
+                vibrateSnap(); // 主球甩动撞边也震一下，和体感球一致
+            }
+        }
         updateBallWindow();
         // 速度耗尽，或反弹过且已明显减速（避免贴边无限颤抖）
         if ((Math.abs(velX) < VELOCITY_SLOP && Math.abs(velY) < VELOCITY_SLOP)

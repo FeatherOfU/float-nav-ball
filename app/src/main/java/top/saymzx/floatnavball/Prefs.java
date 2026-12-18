@@ -547,6 +547,59 @@ public final class Prefs {
         get(ctx).edit().putBoolean(KEY_DOUBLE_TAP_BACK, v).apply();
     }
 
+    // ---------------------------------------------------------------- #35 体感移动（先拿平，再慢倾斜）
+    public static final String KEY_TILT_ENABLED = "tilt_enabled";
+    public static final String KEY_TILT_NORMAL = "tilt_state_normal";
+    public static final String KEY_TILT_EDGE = "tilt_state_edge";
+    public static final String KEY_TILT_RECALL = "tilt_state_recall";
+    public static final String KEY_TILT_CALIBRATED = "tilt_calibrated";
+    public static final String KEY_TILT_CAL_PITCH = "tilt_cal_pitch";
+    public static final String KEY_TILT_CAL_ROLL = "tilt_cal_roll";
+    public static final String KEY_TILT_FLIP_X = "tilt_flip_x";
+    public static final String KEY_TILT_FLIP_Y = "tilt_flip_y";
+    public static final String KEY_TILT_STRENGTH = "tilt_strength"; // 0-100
+
+    public static boolean isTiltEnabled(Context ctx) {
+        return get(ctx).getBoolean(KEY_TILT_ENABLED, false);
+    }
+    public static void setTiltEnabled(Context ctx, boolean v) {
+        get(ctx).edit().putBoolean(KEY_TILT_ENABLED, v).apply();
+    }
+    public static boolean isTiltStateOn(Context ctx, String key) {
+        return get(ctx).getBoolean(key, false);
+    }
+    public static void setTiltState(Context ctx, String key, boolean v) {
+        get(ctx).edit().putBoolean(key, v).apply();
+    }
+    public static boolean isTiltCalibrated(Context ctx) {
+        return get(ctx).getBoolean(KEY_TILT_CALIBRATED, false);
+    }
+    /** 校准基准：旋转矢量解出的 pitch/roll，单位度。 */
+    public static void setTiltCalibration(Context ctx, float pitch, float roll) {
+        get(ctx).edit().putBoolean(KEY_TILT_CALIBRATED, true)
+                .putFloat(KEY_TILT_CAL_PITCH, pitch)
+                .putFloat(KEY_TILT_CAL_ROLL, roll).apply();
+    }
+    public static void clearTiltCalibration(Context ctx) {
+        get(ctx).edit().putBoolean(KEY_TILT_CALIBRATED, false).apply();
+    }
+    public static float[] getTiltCalibration(Context ctx) {
+        return new float[]{
+                get(ctx).getFloat(KEY_TILT_CAL_PITCH, 0f),
+                get(ctx).getFloat(KEY_TILT_CAL_ROLL, 0f)
+        };
+    }
+    public static boolean isTiltFlipX(Context ctx) { return get(ctx).getBoolean(KEY_TILT_FLIP_X, false); }
+    public static boolean isTiltFlipY(Context ctx) { return get(ctx).getBoolean(KEY_TILT_FLIP_Y, false); }
+    public static void setTiltFlipX(Context ctx, boolean v) { get(ctx).edit().putBoolean(KEY_TILT_FLIP_X, v).apply(); }
+    public static void setTiltFlipY(Context ctx, boolean v) { get(ctx).edit().putBoolean(KEY_TILT_FLIP_Y, v).apply(); }
+    public static int getTiltStrength(Context ctx) {
+        return clampInt(get(ctx).getInt(KEY_TILT_STRENGTH, 50), 0, 100);
+    }
+    public static void setTiltStrength(Context ctx, int v) {
+        get(ctx).edit().putInt(KEY_TILT_STRENGTH, clampInt(v, 0, 100)).apply();
+    }
+
     private static int clampInt(int v, int lo, int hi) {
         return Math.max(lo, Math.min(hi, v));
     }
