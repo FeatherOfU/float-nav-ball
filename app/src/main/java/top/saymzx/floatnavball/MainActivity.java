@@ -9,7 +9,14 @@ import android.os.Bundle;
 import android.provider.Settings;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.animation.OvershootInterpolator;
+import android.widget.ArrayAdapter;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -17,6 +24,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -162,25 +170,114 @@ public class MainActivity extends AppCompatActivity {
             Toast.makeText(this, R.string.panel_no_apps, Toast.LENGTH_SHORT).show();
             return;
         }
-        Set<String> chosen = Prefs.getPanelApps(this);
-        String[] labels = new String[apps.size()];
-        boolean[] checks = new boolean[apps.size()];
-        for (int i = 0; i < apps.size(); i++) {
-            labels[i] = apps.get(i).label;
-            checks[i] = chosen.contains(apps.get(i).pkg);
-        }
-        new androidx.appcompat.app.AlertDialog.Builder(this)
+        // 勾选状态存在集合里，搜索过滤只改显示、不动勾选
+        final Set<String> selected = Prefs.getPanelApps(this);
+
+        // 搜索框：圆角浅灰底 + 搜索图标
+        int pad = (int) (16 * getResources().getDisplayMetrics().density);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(pad, pad, pad, 0);
+
+        EditText search = new EditText(this);
+        search.setHint(R.string.panel_add_app_search);
+        search.setSingleLine(true);
+        search.setBackgroundResource(R.drawable.search_box_bg);
+        search.setPadding((int) (40 * getResources().getDisplayMetrics().density), pad, pad, pad);
+        search.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_search, 0, 0, 0);
+        search.setCompoundDrawablePadding((int) (10 * getResources().getDisplayMetrics().density));
+        box.addView(search, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        final List<AppListCache.Entry> shown = new ArrayList<>(apps);
+        final AppMultiAdapter adapter = new AppMultiAdapter(this, shown, selected);
+        ListView list = new ListView(this);
+        list.setAdapter(adapter);
+        list.setDividerHeight(0);
+        list.setPadding(0, pad, 0, 0);
+        list.setClipToPadding(false);
+        box.addView(list, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, (int) (420 * getResources().getDisplayMetrics().density)));
+
+        search.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            public void onTextChanged(CharSequence s, int a, int b, int c) {
+                String q = s.toString().trim().toLowerCase();
+                shown.clear();
+                for (AppListCache.Entry e : apps) {
+                    if (q.isEmpty() || e.label.toLowerCase().contains(q)
+                            || e.pkg.toLowerCase().contains(q)) shown.add(e);
+                }
+                adapter.notifyDataSetChanged();
+            }
+            public void afterTextChanged(android.text.Editable s) {}
+        });
+
+        androidx.appcompat.app.AlertDialog dialog = new androidx.appcompat.app.AlertDialog.Builder(this)
                 .setTitle(R.string.panel_apps_title)
-                .setMultiChoiceItems(labels, checks, (d, w, c) -> checks[w] = c)
-                .setPositiveButton(R.string.ok, (d, w) -> {
-                    Set<String> set = new HashSet<>();
-                    for (int i = 0; i < apps.size(); i++) {
-                        if (checks[i]) set.add(apps.get(i).pkg);
-                    }
-                    Prefs.setPanelApps(this, set);
-                })
+                .setView(box)
+                .setPositiveButton(R.string.ok, (d, w) -> savePanelAppsKeepOrder(selected))
                 .setNegativeButton(R.string.cancel, null)
-                .show();
+                .create();
+        dialog.show();
+        // 统一圆角：替换 AlertDialog 默认方角背景
+        android.view.Window w = dialog.getWindow();
+        if (w != null) w.setBackgroundDrawableResource(R.drawable.dialog_round_bg);
+    }
+
+    /** 保存面板应用：保留已排好的顺序，新增的按应用列表顺序追加，取消的移除。同时写 Set + Order。 */
+    private void savePanelAppsKeepOrder(Set<String> selected) {
+        List<AppListCache.Entry> all = FloatBallService.loadLaunchableApps(this);
+        List<String> order = new ArrayList<>();
+        // 先保留已保存顺序里仍被勾选的
+        for (String pkg : Prefs.getPanelAppsOrder(this)) {
+            if (selected.contains(pkg) && !order.contains(pkg)) order.add(pkg);
+        }
+        // 新勾选但没顺序记录的，按应用列表顺序追加到末尾
+        for (AppListCache.Entry e : all) {
+            if (selected.contains(e.pkg) && !order.contains(e.pkg)) order.add(e.pkg);
+        }
+        Prefs.setPanelAppsOrder(this, order);
+    }
+
+    /** 批量选择对话框的应用列表行：图标 + 应用名 + 勾选框，点整行切换。 */
+    private static class AppMultiAdapter extends ArrayAdapter<AppListCache.Entry> {
+        private final List<AppListCache.Entry> items;
+        private final Set<String> selected;
+        private final android.content.Context ctx;
+
+        AppMultiAdapter(android.content.Context ctx, List<AppListCache.Entry> items, Set<String> selected) {
+            super(ctx, 0, items);
+            this.ctx = ctx;
+            this.items = items;
+            this.selected = selected;
+        }
+
+        @Override
+        public View getView(int position, View convertView, ViewGroup parent) {
+            View v = convertView;
+            if (v == null) {
+                v = android.view.LayoutInflater.from(getContext())
+                        .inflate(R.layout.item_panel_app_multi, parent, false);
+            }
+            AppListCache.Entry e = items.get(position);
+            ImageView icon = v.findViewById(R.id.appIcon);
+            TextView label = v.findViewById(R.id.appLabel);
+            CheckBox check = v.findViewById(R.id.appCheck);
+            try {
+                icon.setImageDrawable(ctx.getPackageManager().getApplicationIcon(e.pkg));
+            } catch (Throwable t) {
+                icon.setImageResource(R.drawable.ic_launcher);
+            }
+            label.setText(e.label);
+            check.setChecked(selected.contains(e.pkg));
+            v.setOnClickListener(view -> {
+                if (selected.contains(e.pkg)) selected.remove(e.pkg);
+                else selected.add(e.pkg);
+                check.setChecked(selected.contains(e.pkg));
+            });
+            return v;
+        }
     }
 
     /** 外观入口：跳转独立外观页；主页球体预览随外观设置实时更新。 */

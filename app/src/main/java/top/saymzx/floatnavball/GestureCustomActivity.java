@@ -64,8 +64,13 @@ public class GestureCustomActivity extends AppCompatActivity {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(8), dp(12), dp(8), dp(12));
+            row.setPadding(dp(12), dp(7), dp(12), dp(7));
             row.setClickable(true);
+            // 解析 ?attr/selectableItemBackground 作为按压高亮（不能直接把 attr id 当资源 id 传给 getDrawable）
+            android.content.res.TypedArray ta = obtainStyledAttributes(
+                    new int[]{android.R.attr.selectableItemBackground});
+            row.setBackground(ta.getDrawable(0));
+            ta.recycle();
             row.setOnClickListener(v -> ActionPicker.show(this, current, binding2 -> {
                 Prefs.setGestureAction(this, key, binding2);
                 buildRows();

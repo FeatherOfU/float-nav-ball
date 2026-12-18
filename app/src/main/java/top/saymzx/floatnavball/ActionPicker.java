@@ -1,9 +1,12 @@
 package top.saymzx.floatnavball;
 
 import android.app.Activity;
+import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ArrayAdapter;
+import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -60,11 +63,12 @@ public final class ActionPicker {
                 Row r = rows.get(position);
                 boolean cur = r.id != null && r.id.equals(currentActionId) && r.enabled;
                 tv.setText(cur ? r.label + "  ✓" : r.label);
-                tv.setTextSize(16f);
-                int pad = (int) (14 * ctx.getResources().getDisplayMetrics().density);
-                tv.setPadding(pad, (int) (10 * ctx.getResources().getDisplayMetrics().density),
-                        pad, (int) (10 * ctx.getResources().getDisplayMetrics().density));
+                tv.setTextSize(15f);
+                int pad = (int) (18 * ctx.getResources().getDisplayMetrics().density);
+                tv.setPadding(pad, (int) (5 * ctx.getResources().getDisplayMetrics().density),
+                        pad, (int) (5 * ctx.getResources().getDisplayMetrics().density));
                 if (r.id == null) {
+                    tv.setTextSize(13f);
                     tv.setTextColor(androidx.core.content.ContextCompat.getColor(ctx, R.color.text_secondary));
                 } else {
                     tv.setTextColor(androidx.core.content.ContextCompat.getColor(ctx,
@@ -80,12 +84,24 @@ public final class ActionPicker {
             }
         };
 
-        new AlertDialog.Builder(ctx)
-                .setTitle(ctx.getString(R.string.gesture_custom_title))
-                .setAdapter(adapter, (d, which) -> {
+        // 自定义固定高度列表：用 setAdapter 会让 ListView 按内容全高测量，项多时撑满屏幕、
+        // 底部项显示不全且无法滚动。放进固定高度容器后列表在框内滚动，弹窗高度可控。
+        ListView list = new ListView(ctx);
+        list.setAdapter(adapter);
+        list.setDividerHeight(0);
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.addView(list, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dialogListHeight(ctx)));
+        // 用 setView + 列表点击监听代替 setAdapter 的回调
+        final AlertDialog dialog = rounded(new AlertDialog.Builder(ctx)
+                .setTitle(ctx.getString(R.string.action_picker_title))
+                .setView(box)
+                .setNegativeButton(R.string.cancel, null));
+        list.setOnItemClickListener((parent, view, which, id) -> {
                     Row r = rows.get(which);
                     if (r.id == null || !r.enabled) return;
-                    d.dismiss();
+                    dialog.dismiss();
                     if (ActionRegistry.A_LAUNCH_APP.equals(r.id)) {
                         pickLaunchApp(ctx, currentBinding, callback);
                     } else if (ActionRegistry.A_VOLUME.equals(r.id)) {
@@ -93,9 +109,27 @@ public final class ActionPicker {
                     } else {
                         callback.onPicked(r.id);
                     }
-                })
-                .setNegativeButton(R.string.cancel, null)
-                .show();
+        });
+        dialog.show();
+    }
+
+    /** 弹窗列表高度：屏幕高度的 55%，上限 420dp，下限 240dp。 */
+    private static int dialogListHeight(Activity ctx) {
+        android.graphics.Point size = new android.graphics.Point();
+        ctx.getWindowManager().getDefaultDisplay().getSize(size);
+        float density = ctx.getResources().getDisplayMetrics().density;
+        return (int) Math.max(240 * density,
+                Math.min(420 * density, size.y * 0.55));
+    }
+
+    /** 统一圆角：替换 AlertDialog 默认方角背景，与主页卡片风格一致。 */
+    private static AlertDialog rounded(AlertDialog.Builder builder) {
+        AlertDialog dialog = builder.create();
+        dialog.setOnShowListener(d -> {
+            android.view.Window w = dialog.getWindow();
+            if (w != null) w.setBackgroundDrawableResource(R.drawable.dialog_round_bg);
+        });
+        return dialog;
     }
 
     private static void pickLaunchApp(final Activity ctx, String currentBinding, final OnPicked callback) {
@@ -109,14 +143,27 @@ public final class ActionPicker {
         String curParam = ActionRegistry.paramOf(currentBinding);
         int checked = -1;
         for (int i = 0; i < apps.size(); i++) if (apps.get(i).pkg.equals(curParam)) checked = i;
-        new AlertDialog.Builder(ctx)
+        // 固定高度可滚动，避免应用多时撑满屏幕、底部看不全
+        ListView list = new ListView(ctx);
+        list.setAdapter(new android.widget.ArrayAdapter<String>(
+                ctx, android.R.layout.simple_list_item_single_choice, labels));
+        list.setChoiceMode(ListView.CHOICE_MODE_SINGLE);
+        if (checked >= 0) list.setItemChecked(checked, true);
+        list.setDividerHeight(0);
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.addView(list, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dialogListHeight(ctx)));
+        final AlertDialog dialog = rounded(new AlertDialog.Builder(ctx)
                 .setTitle(R.string.act_launch_app)
-                .setSingleChoiceItems(labels, checked, (d, w) -> {
-                    callback.onPicked(ActionRegistry.makeBinding(ActionRegistry.A_LAUNCH_APP, apps.get(w).pkg));
-                    d.dismiss();
-                })
+                .setView(box)
                 .setNegativeButton(R.string.cancel, null)
-                .show();
+        );
+        list.setOnItemClickListener((parent, view, w, id) -> {
+            callback.onPicked(ActionRegistry.makeBinding(ActionRegistry.A_LAUNCH_APP, apps.get(w).pkg));
+            dialog.dismiss();
+        });
+        dialog.show();
     }
 
     private static void pickVolume(final Activity ctx, String currentBinding, final OnPicked callback) {
@@ -135,7 +182,7 @@ public final class ActionPicker {
         for (int i = 0; i < streams.length; i++) {
             if (String.valueOf(streams[i]).equals(curParam)) { checked = i; break; }
         }
-        new AlertDialog.Builder(ctx)
+        rounded(new AlertDialog.Builder(ctx)
                 .setTitle(R.string.act_volume)
                 .setSingleChoiceItems(labels, checked, (d, w) -> {
                     callback.onPicked(ActionRegistry.makeBinding(ActionRegistry.A_VOLUME,
@@ -143,6 +190,6 @@ public final class ActionPicker {
                     d.dismiss();
                 })
                 .setNegativeButton(R.string.cancel, null)
-                .show();
+                ).show();
     }
 }

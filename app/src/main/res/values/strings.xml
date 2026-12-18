@@ -263,4 +263,7 @@
     <string name="panel_add_app">添加应用</string>
     <string name="panel_add_app_search">搜索应用</string>
     <string name="panel_add_app_added">已添加：%1$s</string>
+
+    <!-- 动作选择弹窗 -->
+    <string name="action_picker_title">选择动作</string>
 </resources>
