@@ -29,6 +29,7 @@ public class ShizukuRecordService extends Service {
     private String pidFile;
     private String outPath;
     private boolean stopped = false;
+    private int sessionSeq = 0; // 每次开始录屏递增，用于区分「停止后延迟收尾」属于哪一次会话
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     private final BroadcastReceiver stopReceiver = new BroadcastReceiver() {
@@ -40,7 +41,9 @@ public class ShizukuRecordService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        if (recording) return START_NOT_STICKY; // 已在录：忽略重复开始，避免多路 screenrecord 并发
         stopped = false;
+        sessionSeq++;
         if (!ShizukuShell.available()) {
             Toast.makeText(this, R.string.screen_record_shizuku_unavailable, Toast.LENGTH_LONG).show();
             stopSelf();
@@ -70,6 +73,7 @@ public class ShizukuRecordService extends Service {
         }
 
         IntentFilter filter = new IntentFilter(ACTION_STOP);
+        try { unregisterReceiver(stopReceiver); } catch (Throwable ignored) {} // 上一轮若还没收尾，先换掉旧注册
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(stopReceiver, filter, Context.RECEIVER_EXPORTED);
         } else {
@@ -85,6 +89,7 @@ public class ShizukuRecordService extends Service {
         final ShizukuShell s = shell;
         final String pid = pidFile;
         final String out = outPath;
+        final int sid = sessionSeq;
         shell = null;
 
         if (s != null && pid != null) {
@@ -107,8 +112,11 @@ public class ShizukuRecordService extends Service {
             } else {
                 Toast.makeText(this, R.string.screen_record_stopped, Toast.LENGTH_SHORT).show();
             }
-            try { unregisterReceiver(stopReceiver); } catch (Throwable ignored) {}
-            stopSelf();
+            // 收尾期间若已经开了新一轮录屏（sessionSeq 变了），不能停掉新会话的服务/注销它的停止广播
+            if (sessionSeq == sid) {
+                try { unregisterReceiver(stopReceiver); } catch (Throwable ignored) {}
+                stopSelf();
+            }
         }, 2600);
     }
 

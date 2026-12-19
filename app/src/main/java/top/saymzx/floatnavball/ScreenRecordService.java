@@ -64,6 +64,7 @@ public class ScreenRecordService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        if (recording) return START_NOT_STICKY; // 已在录：忽略重复开始，避免覆盖正在录制的实例
         if (intent == null || intent.getExtras() == null) {
             stopSelf();
             return START_NOT_STICKY;

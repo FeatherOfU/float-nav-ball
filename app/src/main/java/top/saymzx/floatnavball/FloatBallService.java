@@ -3464,6 +3464,8 @@ public class FloatBallService extends Service
                     final Runnable fire = new Runnable() {
                         @Override public void run() {
                             recordLongPressFired = true;
+                            // 录屏中（红标）长按无效：只允许短按停止，不再重新开始录屏
+                            if (ScreenRecordService.isRecording() || ShizukuRecordService.isRecording()) return;
                             startRecordFromQuick(iconView, redFilter);
                         }
                     };
@@ -3510,6 +3512,7 @@ public class FloatBallService extends Service
 
     /** 长按触发：按当前路线开始录屏，并把图标染红。 */
     private void startRecordFromQuick(ImageView iconView, android.graphics.PorterDuffColorFilter red) {
+        if (ScreenRecordService.isRecording() || ShizukuRecordService.isRecording()) return; // 已在录，防重入
         recordQuickIcon = iconView;
         iconView.setColorFilter(red);
         iconView.setTag("recording"); // applyPanelStyle 跳过，避免被面板反色覆盖
