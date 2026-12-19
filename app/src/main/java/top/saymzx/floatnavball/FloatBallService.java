@@ -115,6 +115,17 @@ public class FloatBallService extends Service
     private final Handler previewHideHandler = new Handler(Looper.getMainLooper());
     private final Runnable previewHideRunnable = () -> endPreview();
 
+    // #4 侧面板截屏快键长按录屏：录屏中图标引用 + 长按计时/触发标记
+    private android.widget.ImageView recordQuickIcon;   // 当前录屏对应的截屏快键图标
+    private final Handler recordUiHandler = new Handler(Looper.getMainLooper());
+    private Runnable recordLongPressRunnable;           // 长按 500ms 触发
+    private boolean recordLongPressFired = false;       // 本次按下是否已触发长按（防松手又截屏）
+    private boolean recordStopGreen = false;            // 正处于「已保存」绿色提示期，忽略点击
+
+    // 截屏时临时隐藏悬浮球，避免被截进去；2 秒后恢复（保留位置/状态）
+    private final Handler screenshotHandler = new Handler(Looper.getMainLooper());
+    private boolean screenshotBallHidden = false;
+
     private WindowManager.LayoutParams menuParams;
     private WindowManager.LayoutParams panelParams;
     private FrameLayout.LayoutParams panelStripLp;
@@ -128,6 +139,7 @@ public class FloatBallService extends Service
     private boolean recallAttached = false;
 
     private FrameLayout menuContainer;
+    private FrameLayout menuClosingContainer; // 正在播退场动画、待移除的菜单窗口（截屏时强制清掉）
     private LinearLayout menuPanel;
     private GradientDrawable menuBg;
     private int menuFgColor = 0xFFEDEDF2;   // 菜单前景色（文字/图标），随配色反转
@@ -2445,6 +2457,12 @@ public class FloatBallService extends Service
     }
 
     private void performGlobalNav(int globalAction) {
+        // 截屏前统一隐藏浮层（面板/球），避免被截进截图；2 秒后淡入恢复。
+        // 所有入口（侧面板快键/球菜单/手势）的截屏都走这里，一处覆盖。
+        final boolean isScreenshot =
+                globalAction == android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT;
+        if (isScreenshot) hideOverlaysForScreenshot();
+
         if (NavBallAccessibilityService.isAvailable()) {
             boolean ok = NavBallAccessibilityService.getInstance().performNav(globalAction);
             if (!ok) {
@@ -2457,6 +2475,46 @@ public class FloatBallService extends Service
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(i);
         }
+
+        if (isScreenshot) scheduleRestoreBallAfterScreenshot();
+    }
+
+    /** 截屏前：无动画立即收起菜单/面板 + 临时隐藏球（保留 ballView/位置/状态）。 */
+    private void hideOverlaysForScreenshot() {
+        // 球菜单项点击时先走了 removeMenu()（带淡出动画），这里把残影窗口强制清掉
+        if (menuClosingContainer != null) {
+            try {
+                windowManager.removeViewImmediate(menuClosingContainer);
+            } catch (Exception ignored) {
+            }
+            menuClosingContainer = null;
+        }
+        closeSidePanel(false); // 无动画，立即 removeView
+        if (ballAttached) {
+            removeBallViewOnly();
+            screenshotBallHidden = true;
+        } else {
+            screenshotBallHidden = false;
+        }
+    }
+
+    /** 截屏后 2 秒淡入恢复球（覆盖系统截屏的异步时机）。 */
+    private void scheduleRestoreBallAfterScreenshot() {
+        screenshotHandler.postDelayed(() -> {
+            if (!screenshotBallHidden) return;
+            screenshotBallHidden = false;
+            if (ballView != null && ballParams != null && !ballAttached) {
+                try {
+                    windowManager.addView(ballView, ballParams);
+                    ballAttached = true;
+                    ballView.animate().cancel();
+                    ballView.setAlpha(0f);
+                    ballView.animate().alpha(normalAlpha).setDuration(200).start();
+                } catch (Exception e) {
+                    showBall(false);
+                }
+            }
+        }, 2000L);
     }
 
     private void removeMenu() {
@@ -2466,6 +2524,7 @@ public class FloatBallService extends Service
             menuOpen = false;
             menuContainer = null;
             menuPanel = null;
+            menuClosingContainer = container;
             if (panel != null) {
                 // #6 退场：反向淡出 + 轻微缩放，动画结束再移除窗口
                 panel.animate().alpha(0f).scaleX(0.9f).scaleY(0.9f)
@@ -2476,12 +2535,14 @@ public class FloatBallService extends Service
                                 windowManager.removeViewImmediate(container);
                             } catch (Exception ignored) {
                             }
+                            if (menuClosingContainer == container) menuClosingContainer = null;
                         }).start();
             } else {
                 try {
                     windowManager.removeViewImmediate(container);
                 } catch (Exception ignored) {
                 }
+                menuClosingContainer = null;
             }
         } else {
             menuOpen = false;
@@ -2499,6 +2560,13 @@ public class FloatBallService extends Service
                 windowManager.removeViewImmediate(menuContainer);
             } catch (Exception ignored) {
             }
+        }
+        if (menuClosingContainer != null) {
+            try {
+                windowManager.removeViewImmediate(menuClosingContainer);
+            } catch (Exception ignored) {
+            }
+            menuClosingContainer = null;
         }
         menuOpen = false;
         menuContainer = null;
@@ -2596,8 +2664,11 @@ public class FloatBallService extends Service
             ActionRegistry.Action action = ActionRegistry.find(id);
             if (action == null || !action.available()) continue; // 低版本不支持的动作跳过
             boolean isLaunch = ActionRegistry.A_LAUNCH_APP.equals(id);
-            View qrow = makePanelRow(ActionRegistry.iconDrawable(this, binding),
-                    () -> runAction(binding), !isLaunch);
+            // #4：侧面板快键里绑定「截屏」的那一格，短按截屏 / 长按开始录屏
+            View qrow = ActionRegistry.A_SCREENSHOT.equals(id)
+                    ? makeScreenshotQuickRow(ActionRegistry.iconDrawable(this, binding), binding, !isLaunch)
+                    : makePanelRow(ActionRegistry.iconDrawable(this, binding),
+                            () -> runAction(binding), !isLaunch);
             if (quickArea instanceof android.widget.GridLayout) {
                 android.widget.GridLayout.LayoutParams glp = new android.widget.GridLayout.LayoutParams();
                 int qi = quickArea.getChildCount(); // 尚未 add，当前数量即序号
@@ -2741,6 +2812,7 @@ public class FloatBallService extends Service
         }
         for (ImageView iv : quickIconViews) {
             if ("no_tint".equals(iv.getTag())) continue; // 真实应用图标不反色
+            if ("recording".equals(iv.getTag())) continue; // #4 录屏中红标不被反色覆盖
             if (invertIcons) iv.setColorFilter(0xFF202225);
             else iv.clearColorFilter();
         }
@@ -3354,6 +3426,128 @@ public class FloatBallService extends Service
     /** 面板行（点击不收起面板，图标可单独缩放）——普通态「编辑」入口用。 */
     private View makePanelRowNoClose(int iconRes, Runnable onClick, float iconScale) {
         return makePanelRowBase(ContextCompat.getDrawable(this, iconRes), onClick, true, iconScale);
+    }
+
+    /**
+     * #4 侧面板「截屏」快键：短按=截屏，长按=开始录屏（图标变红），
+     * 录屏中再点=停止录屏（图标变绿 1.5 秒后恢复）。
+     */
+    private View makeScreenshotQuickRow(Drawable icon, final String binding, boolean tint) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setGravity(Gravity.CENTER);
+        int pad = panelCols >= 2 ? (int) dp(2 * panelScale) : (int) dp(6 * panelScale);
+        row.setPadding(pad, pad, pad, pad);
+        GradientDrawable itemBg = new GradientDrawable();
+        itemBg.setColor(0x00000000);
+        itemBg.setCornerRadius(dp(12 * panelScale));
+        row.setBackground(itemBg);
+
+        final ImageView iconView = new ImageView(this);
+        int box = panelIconBox();
+        iconView.setImageDrawable(icon);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(box, box);
+        row.addView(iconView, ilp);
+        if (tint) quickIconViews.add(iconView);
+        attachPressHighlight(row, itemBg, true);
+
+        final android.graphics.PorterDuffColorFilter redFilter =
+                new android.graphics.PorterDuffColorFilter(0xFFE53935, android.graphics.PorterDuff.Mode.SRC_IN);
+        final android.graphics.PorterDuffColorFilter greenFilter =
+                new android.graphics.PorterDuffColorFilter(0xFF21A366, android.graphics.PorterDuff.Mode.SRC_IN);
+
+        row.setOnTouchListener((v, event) -> {
+            switch (event.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_DOWN:
+                    recordLongPressFired = false;
+                    if (recordStopGreen) return true; // 绿色提示期忽略
+                    final Runnable fire = new Runnable() {
+                        @Override public void run() {
+                            recordLongPressFired = true;
+                            startRecordFromQuick(iconView, redFilter);
+                        }
+                    };
+                    recordLongPressRunnable = fire;
+                    recordUiHandler.postDelayed(fire, 500L);
+                    return true; // 自己处理，等 UP 再决定短按/长按
+                case android.view.MotionEvent.ACTION_UP:
+                    if (recordLongPressRunnable != null) {
+                        recordUiHandler.removeCallbacks(recordLongPressRunnable);
+                        recordLongPressRunnable = null;
+                    }
+                    if (recordStopGreen) return true;
+                    if (recordLongPressFired) {
+                        recordLongPressFired = false;
+                        return true; // 长按已触发，松手不再截屏
+                    }
+                    // 短按：录屏中则停止，否则执行绑定动作（截屏）
+                    if (ScreenRecordService.isRecording() || ShizukuRecordService.isRecording()) {
+                        stopRecordFromQuick(iconView, greenFilter);
+                    } else {
+                        // 走统一动作派发；截屏的浮层隐藏在 performGlobalNav 里处理
+                        closeSidePanel(false);
+                        runAction(binding);
+                    }
+                    return true;
+                case android.view.MotionEvent.ACTION_CANCEL:
+                    if (recordLongPressRunnable != null) {
+                        recordUiHandler.removeCallbacks(recordLongPressRunnable);
+                        recordLongPressRunnable = null;
+                    }
+                    recordLongPressFired = false;
+                    return true;
+            }
+            return false;
+        });
+        // 面板在录屏期间被重建时，截屏格也要显示录制中红标
+        if (ScreenRecordService.isRecording() || ShizukuRecordService.isRecording()) {
+            iconView.setColorFilter(redFilter);
+            iconView.setTag("recording");
+            recordQuickIcon = iconView;
+        }
+        return row;
+    }
+
+    /** 长按触发：按当前路线开始录屏，并把图标染红。 */
+    private void startRecordFromQuick(ImageView iconView, android.graphics.PorterDuffColorFilter red) {
+        recordQuickIcon = iconView;
+        iconView.setColorFilter(red);
+        iconView.setTag("recording"); // applyPanelStyle 跳过，避免被面板反色覆盖
+        closeSidePanel();
+        // 复用 ActionRegistry 的路线派发（同 toggleScreenRecord 逻辑）
+        int route = Prefs.getRecordRoute(this);
+        if (!Prefs.isRecordEnabled(this)) {
+            // 没启用录屏路线时不触发长按
+            recordQuickIcon = null;
+            iconView.setTag(null);
+            applyPanelStyle();
+            Toast.makeText(this, R.string.record_not_enabled, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (route == Prefs.RECORD_ROUTE_SHIZUKU) {
+            startService(new Intent(this, ShizukuRecordService.class));
+        } else {
+            Intent i = new Intent(this, ScreenRecordAuthActivity.class);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        }
+    }
+
+    /** 录屏中短按：发停止广播，图标变绿 1.5 秒后恢复。 */
+    private void stopRecordFromQuick(ImageView iconView, android.graphics.PorterDuffColorFilter green) {
+        recordStopGreen = true;
+        iconView.setColorFilter(green);
+        iconView.setTag(null); // 恢复参与面板反色
+        int route = Prefs.getRecordRoute(this);
+        String action = route == Prefs.RECORD_ROUTE_SHIZUKU
+                ? ShizukuRecordService.ACTION_STOP : ScreenRecordService.ACTION_STOP;
+        sendBroadcast(new Intent(action).setPackage(getPackageName()));
+        final ImageView iv = iconView;
+        recordUiHandler.postDelayed(() -> {
+            recordQuickIcon = null;
+            recordStopGreen = false;
+            applyPanelStyle(); // 恢复成面板配色对应的正常色
+        }, 1500L);
     }
 
     /** 极简风：面板行只放图标，不带文字。 */
