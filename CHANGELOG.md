@@ -2,6 +2,13 @@
 
 悬浮导航球 FloatNavBall 的全部版本变更。格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循语义化版本。
 
+## [1.8.5] — 2026-12-19
+
+### 修复
+- 修复自定义背景选到超大图片后，进入外观设置页闪退的问题：背景图解码改为按最长边 2048 降采样。
+
+[1.8.5]: https://github.com/FeatherOfU/float-nav-ball/compare/v1.8.4...v1.8.5
+
 ## [1.8.4] — 2026-12-19
 
 ### 新增
