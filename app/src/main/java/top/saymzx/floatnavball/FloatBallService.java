@@ -2703,7 +2703,21 @@ public class FloatBallService extends Service
             }
             quickArea.addView(qrow);
         }
-        strip.addView(quickArea);
+        // 快键区限高滚动：最多占可用高度的 40%，超出部分在快键区内部滚动，
+        // 保证矮屏（横屏）下快键多时应用列还有位置；竖屏 8 个快键本来就放得下，外观不变。
+        int[] stripMeta = panelStripSize();
+        final int maxQuickH = Math.max(1, (int) (stripMeta[3] * 0.40f));
+        ScrollView quickScroll = new ScrollView(this) {
+            @Override
+            protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                super.onMeasure(widthMeasureSpec,
+                        MeasureSpec.makeMeasureSpec(maxQuickH, MeasureSpec.AT_MOST));
+            }
+        };
+        quickScroll.addView(quickArea, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        strip.addView(quickScroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         strip.addView(makePanelDivider());
 
         // 下方可滚动应用列（滑动只发生在应用区）—— #26 单列 LinearLayout / 双列 GridLayout
