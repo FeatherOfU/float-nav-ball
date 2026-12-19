@@ -108,6 +108,8 @@ public final class ActionPicker {
                         pickLaunchApp(ctx, currentBinding, callback, ActionRegistry.A_LAUNCH_APP);
                     } else if (ActionRegistry.A_FLOAT_APP.equals(r.id)) {
                         pickLaunchApp(ctx, currentBinding, callback, ActionRegistry.A_FLOAT_APP);
+                    } else if (ActionRegistry.A_SPLIT_APP.equals(r.id)) {
+                        pickLaunchApp(ctx, currentBinding, callback, ActionRegistry.A_SPLIT_APP);
                     } else if (ActionRegistry.A_VOLUME.equals(r.id)) {
                         pickVolume(ctx, currentBinding, callback);
                     } else {

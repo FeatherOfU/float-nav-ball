@@ -124,6 +124,12 @@
             android:exported="false"
             android:label="@string/record_title" />
 
+        <!-- 分屏打开设置页（实验室） -->
+        <activity
+            android:name=".SplitSettingsActivity"
+            android:exported="false"
+            android:label="@string/lab_split" />
+
         <!-- 录屏授权中转：独立 task，避免把 App 主栈带到前台；弹完框即 finish -->
         <activity
             android:name=".ScreenRecordAuthActivity"

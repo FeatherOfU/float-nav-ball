@@ -2899,21 +2899,34 @@ public class FloatBallService extends Service
         } catch (Throwable ignored) {}
         final String label = appLabel;
         closeSidePanel();
-        final String[] items = {
-                getString(R.string.panel_app_open),
-                getString(R.string.panel_app_float),
-                getString(R.string.panel_app_info),
-                getString(R.string.panel_app_remove)
-        };
+        // 「分屏打开」是实验室开关控制的：开了才在弹窗里出现
+        final String[] items = Prefs.isPanelSplitEnabled(this)
+                ? new String[]{
+                        getString(R.string.panel_app_open),
+                        getString(R.string.panel_app_float),
+                        getString(R.string.panel_app_split),
+                        getString(R.string.panel_app_info),
+                        getString(R.string.panel_app_remove)
+                }
+                : new String[]{
+                        getString(R.string.panel_app_open),
+                        getString(R.string.panel_app_float),
+                        getString(R.string.panel_app_info),
+                        getString(R.string.panel_app_remove)
+                };
+        final String openText = getString(R.string.panel_app_open);
+        final String floatText = getString(R.string.panel_app_float);
+        final String splitText = getString(R.string.panel_app_split);
+        final String infoText = getString(R.string.panel_app_info);
         android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
                 .setTitle(label)
                 .setItems(items, (d, which) -> {
-                    switch (which) {
-                        case 0: launchPanelApp(pkg, cls); break;
-                        case 1: ActionRegistry.openInFloatWindow(this, pkg, cls); break;
-                        case 2: openPanelAppInfo(pkg); break;
-                        case 3: removePanelApp(pkg, label); break;
-                    }
+                    String it = items[which];
+                    if (openText.equals(it)) launchPanelApp(pkg, cls);
+                    else if (floatText.equals(it)) ActionRegistry.openInFloatWindow(this, pkg, cls);
+                    else if (splitText.equals(it)) ActionRegistry.trySplitByForeground(this, pkg);
+                    else if (infoText.equals(it)) openPanelAppInfo(pkg);
+                    else removePanelApp(pkg, label);
                 })
                 .setNegativeButton(R.string.cancel, null)
                 .create();

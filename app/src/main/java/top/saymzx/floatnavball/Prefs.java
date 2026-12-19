@@ -846,6 +846,17 @@ public final class Prefs {
         return getRecordRoute(ctx) != RECORD_ROUTE_NONE;
     }
 
+    // ---- 分屏打开（实验室开关）----
+    public static final String KEY_PANEL_SPLIT = "panel_split_enabled";
+
+    public static boolean isPanelSplitEnabled(Context ctx) {
+        return get(ctx).getBoolean(KEY_PANEL_SPLIT, false);
+    }
+
+    public static void setPanelSplitEnabled(Context ctx, boolean v) {
+        get(ctx).edit().putBoolean(KEY_PANEL_SPLIT, v).apply();
+    }
+
     private static float clamp(float v, float lo, float hi) {
         return Math.max(lo, Math.min(hi, v));
     }

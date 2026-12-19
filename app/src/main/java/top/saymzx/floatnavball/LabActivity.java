@@ -25,6 +25,8 @@ public class LabActivity extends AppCompatActivity {
                 startActivity(new Intent(this, TiltSettingsActivity.class)));
         findViewById(R.id.rowRecord).setOnClickListener(v ->
                 startActivity(new Intent(this, RecordSettingsActivity.class)));
+        findViewById(R.id.rowSplit).setOnClickListener(v ->
+                startActivity(new Intent(this, SplitSettingsActivity.class)));
     }
 
     @Override
