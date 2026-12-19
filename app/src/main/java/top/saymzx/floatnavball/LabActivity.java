@@ -23,6 +23,8 @@ public class LabActivity extends AppCompatActivity {
                 startActivity(new Intent(this, BackTapSettingsActivity.class)));
         findViewById(R.id.rowTilt).setOnClickListener(v ->
                 startActivity(new Intent(this, TiltSettingsActivity.class)));
+        findViewById(R.id.rowRecord).setOnClickListener(v ->
+                startActivity(new Intent(this, RecordSettingsActivity.class)));
     }
 
     @Override

@@ -31,6 +31,7 @@ public final class ActionRegistry {
     public static final String A_LOCK_SCREEN = "lock_screen";
     public static final String A_POWER_DIALOG = "power_dialog";
     public static final String A_SCREENSHOT = "screenshot";
+    public static final String A_SCREEN_RECORD = "screen_record";
     public static final String A_A11Y_SETTINGS = "a11y_settings";
     public static final String A_A11Y_BUTTON_SETTINGS = "a11y_button_settings";
     public static final String A_SIDE_PANEL = "side_panel";
@@ -73,6 +74,7 @@ public final class ActionRegistry {
             new Action(A_LOCK_SCREEN, R.string.act_lock_screen, R.drawable.ic_lock, "lock", 28, true),
             new Action(A_POWER_DIALOG, R.string.act_power_dialog, R.drawable.ic_power, "power", 28, true),
             new Action(A_SCREENSHOT, R.string.act_screenshot, R.drawable.ic_screenshot, "screenshot", 34, true),
+            new Action(A_SCREEN_RECORD, R.string.act_screen_record, R.drawable.ic_screenshot, "screenshot", 21, false),
             new Action(A_A11Y_SETTINGS, R.string.act_a11y_settings, R.drawable.ic_settings, "settings", 0, false),
             new Action(A_A11Y_BUTTON_SETTINGS, R.string.act_a11y_button_settings, R.drawable.ic_settings, "settings", 0, false),
             new Action(A_SIDE_PANEL, R.string.action_side_panel, R.drawable.ic_panel, "panel", 0, false),
@@ -109,6 +111,16 @@ public final class ActionRegistry {
 
     public static List<Action> all() {
         return ALL;
+    }
+
+    /** 当前可用的动作列表：录屏动作只有在实验室选了路线后才出现。 */
+    public static List<Action> availableActions(Context ctx) {
+        if (Prefs.isRecordEnabled(ctx)) return ALL;
+        List<Action> list = new ArrayList<>();
+        for (Action a : ALL) {
+            if (!A_SCREEN_RECORD.equals(a.id)) list.add(a);
+        }
+        return list;
     }
 
     public static Action find(String id) {
@@ -197,6 +209,9 @@ public final class ActionRegistry {
                     break;
                 case A_SCREENSHOT:
                     if (Build.VERSION.SDK_INT >= 34) runner.run(AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT);
+                    break;
+                case A_SCREEN_RECORD:
+                    toggleScreenRecord(ctx);
                     break;
                 case A_A11Y_SETTINGS:
                     ctx.startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
@@ -302,6 +317,46 @@ public final class ActionRegistry {
     private static boolean torchOn = false;
 
     public static boolean isTorchOn() { return torchOn; }
+
+    /** 录屏 toggle：按实验室选的路线派发；正在录则发对应停止广播。 */
+    private static void toggleScreenRecord(Context ctx) {
+        int route = Prefs.getRecordRoute(ctx);
+        if (route == Prefs.RECORD_ROUTE_SHIZUKU) {
+            if (ShizukuRecordService.isRecording()) {
+                ctx.sendBroadcast(new Intent(ShizukuRecordService.ACTION_STOP)
+                        .setPackage(ctx.getPackageName()));
+            } else {
+                startSvcSafely(ctx, new Intent(ctx, ShizukuRecordService.class));
+            }
+            return;
+        }
+        // 常规 MediaProjection 路线
+        if (ScreenRecordService.isRecording()) {
+            ctx.sendBroadcast(new Intent(ScreenRecordService.ACTION_STOP)
+                    .setPackage(ctx.getPackageName()));
+            return;
+        }
+        try {
+            Intent i = new Intent(ctx, ScreenRecordAuthActivity.class);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(i);
+        } catch (Throwable t) {
+            Toast.makeText(ctx, ctx.getString(R.string.screen_record_fail, String.valueOf(t.getMessage())),
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private static void startSvcSafely(Context ctx, Intent i) {
+        // Shizuku 录屏服务刻意不做前台服务（无通知卖点），用普通 startService。
+        // 调用方是前台的 FloatBallService，不受后台启动限制；也不用 startForegroundService
+        // 那条「5 秒内必须 startForeground」的规则。
+        try {
+            ctx.startService(i);
+        } catch (Throwable t) {
+            Toast.makeText(ctx, ctx.getString(R.string.screen_record_fail, String.valueOf(t.getMessage())),
+                    Toast.LENGTH_LONG).show();
+        }
+    }
 
     private static void adjustVolume(Context ctx, String param) {
         try {

@@ -16,6 +16,10 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- 下载新版 APK 后安装 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- 录屏：API34+ 前台服务 mediaProjection 类型必需 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <!-- 录屏写公共相册（仅 API28 及以下需要；API29+ 走 MediaStore 无需） -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <!-- 手电筒动作（camera2 torch） -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
@@ -34,6 +38,14 @@
         android:label="${appLabel}"
         android:supportsRtl="true"
         android:theme="@style/Theme.FloatNavBall">
+
+        <!-- Shizuku：无感录屏的 shell 通道授权 provider -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:multiprocess="false"
+            android:exported="true"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
         <!-- 主界面：大小 / 透明度调节 + 权限引导 -->
         <activity
@@ -106,6 +118,21 @@
             android:exported="false"
             android:label="@string/tilt_title" />
 
+        <!-- 录屏设置页（实验室） -->
+        <activity
+            android:name=".RecordSettingsActivity"
+            android:exported="false"
+            android:label="@string/record_title" />
+
+        <!-- 录屏授权中转：独立 task，避免把 App 主栈带到前台；弹完框即 finish -->
+        <activity
+            android:name=".ScreenRecordAuthActivity"
+            android:exported="false"
+            android:taskAffinity="top.saymzx.floatnavball.record_auth"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
 
 
 
@@ -118,6 +145,17 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="floating_navigation_ball_overlay" />
         </service>
+
+        <!-- 录屏前台服务：mediaProjection 类型，承载 MediaRecorder -->
+        <service
+            android:name=".ScreenRecordService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
+
+        <!-- Shizuku 无感录屏服务：shell screenrecord，无前台服务类型要求 -->
+        <service
+            android:name=".ShizukuRecordService"
+            android:exported="false" />
 
         <!-- 无障碍服务：提供 返回 / 主页 / 多任务 全局动作 -->
         <service

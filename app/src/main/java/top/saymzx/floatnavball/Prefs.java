@@ -827,6 +827,25 @@ public final class Prefs {
                 .apply();
     }
 
+    // ---- 录屏路线（实验室录屏设置）----
+    public static final String KEY_RECORD_ROUTE = "record_route";
+    public static final int RECORD_ROUTE_NONE = 0;     // 未选择：动作库无录屏动作
+    public static final int RECORD_ROUTE_SHIZUKU = 1;  // Shizuku shell 无感录屏
+    public static final int RECORD_ROUTE_NORMAL = 2;   // 常规 MediaProjection（弹授权框）
+
+    public static int getRecordRoute(Context ctx) {
+        return clampInt(get(ctx).getInt(KEY_RECORD_ROUTE, RECORD_ROUTE_NONE), 0, 2);
+    }
+
+    public static void setRecordRoute(Context ctx, int route) {
+        get(ctx).edit().putInt(KEY_RECORD_ROUTE, clampInt(route, 0, 2)).apply();
+    }
+
+    /** 录屏动作是否启用（选了路线才进动作库）。 */
+    public static boolean isRecordEnabled(Context ctx) {
+        return getRecordRoute(ctx) != RECORD_ROUTE_NONE;
+    }
+
     private static float clamp(float v, float lo, float hi) {
         return Math.max(lo, Math.min(hi, v));
     }

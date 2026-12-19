@@ -86,6 +86,7 @@
     <string name="act_lock_screen">锁屏</string>
     <string name="act_power_dialog">电源菜单</string>
     <string name="act_screenshot">截屏</string>
+    <string name="act_screen_record">录屏</string>
     <string name="act_a11y_settings">无障碍设置</string>
     <string name="act_a11y_button_settings">无障碍按钮设置</string>
     <string name="act_open_menu">打开球菜单</string>
@@ -95,6 +96,33 @@
     <string name="act_torch">手电筒</string>
     <string name="act_volume">音量调节</string>
     <string name="act_none">不绑定</string>
+    <!-- 录屏（验证原型） -->
+    <string name="screen_record_started">录屏已开始，再点一次结束</string>
+    <string name="screen_record_stopped">录屏已保存到相册</string>
+    <string name="screen_record_saved_path">录屏已保存，稍后可在相册查看：%1$s</string>
+    <string name="screen_record_denied">未获得录屏授权</string>
+    <string name="screen_record_shizuku_unavailable">Shizuku 不可用，请先激活并授权本应用</string>
+    <!-- 录屏设置（实验室） -->
+    <string name="record_title">录屏设置</string>
+    <string name="record_desc">选择录屏方式，选后才会在动作库出现录屏动作</string>
+    <string name="record_settings_hint">启用一条路线后，录屏动作才会加入动作库，可绑到手势或菜单项。切换路线不影响已绑定的动作。</string>
+    <string name="record_route_title">录屏路线</string>
+    <string name="record_route_none_desc">不启用：动作库里没有录屏动作。</string>
+    <string name="record_route_none">不启用</string>
+    <string name="record_route_shizuku_desc">Shizuku 无感：不弹授权框、无录屏指示。需激活 Shizuku 并授权本应用。</string>
+    <string name="record_route_shizuku">Shizuku 无感录屏</string>
+    <string name="record_route_normal_desc">常规：每次录制会弹系统授权框，无需 Shizuku。</string>
+    <string name="record_route_normal">常规录屏</string>
+    <string name="record_route_tip">兼容性提示：Shizuku 无感录屏依赖 shell 录屏能力，部分品牌的定制系统会限制该能力，可能出现无法录制的情况。若 Shizuku 路线录不出视频，请改用常规录屏。</string>
+    <string name="record_shizuku_grant">授权 Shizuku</string>
+    <string name="record_shizuku_granted">Shizuku 授权成功</string>
+    <string name="record_shizuku_not_installed">未检测到 Shizuku 服务，请先安装并激活</string>
+    <string name="record_shizuku_need_grant">Shizuku 已运行，但本应用尚未授权</string>
+    <string name="record_shizuku_ready">Shizuku 就绪，无感录屏可用</string>
+    <string name="record_shizuku_unavailable_hint">Shizuku 不可用，请先激活并授权</string>
+    <string name="screen_record_fail">录屏启动失败：%1$s</string>
+    <string name="screen_record_notif_title">正在录屏</string>
+    <string name="screen_record_notif_text">点击停止录屏</string>
     <string name="act_group_system">系统动作</string>
     <string name="act_group_app">应用动作</string>
     <string name="act_requires_api">需 Android %1$d</string>

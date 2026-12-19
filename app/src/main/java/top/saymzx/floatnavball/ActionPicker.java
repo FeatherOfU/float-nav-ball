@@ -42,15 +42,16 @@ public final class ActionPicker {
         final List<Row> rows = new ArrayList<>();
         final String currentActionId = ActionRegistry.actionIdOf(currentBinding);
 
+        List<ActionRegistry.Action> available = ActionRegistry.availableActions(ctx);
         rows.add(new Row(null, ctx.getString(R.string.act_group_system), false));
-        for (ActionRegistry.Action a : ActionRegistry.all()) {
+        for (ActionRegistry.Action a : available) {
             if (!a.system) continue;
             String label = ctx.getString(a.nameRes)
                     + (a.available() ? "" : "（" + ctx.getString(R.string.act_requires_api, a.minApi) + "）");
             rows.add(new Row(a.id, label, a.available()));
         }
         rows.add(new Row(null, ctx.getString(R.string.act_group_app), false));
-        for (ActionRegistry.Action a : ActionRegistry.all()) {
+        for (ActionRegistry.Action a : available) {
             if (a.system) continue;
             if (excludeOpenMenu && ActionRegistry.A_OPEN_MENU.equals(a.id)) continue;
             rows.add(new Row(a.id, ctx.getString(a.nameRes), true));
