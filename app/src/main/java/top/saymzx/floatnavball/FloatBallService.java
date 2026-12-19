@@ -1237,10 +1237,10 @@ public class FloatBallService extends Service
         return action != null ? action.iconKey : null;
     }
 
-    /** 该方向若绑的是「启动应用」，返回应用 pkg 供摇杆头显示真实图标；否则 null。 */
+    /** 该方向若绑的是「启动应用 / 小窗打开应用」，返回应用 pkg 供摇杆头显示真实图标；否则 null。 */
     private String actionPkgForDir(int dir) {
         String binding = Prefs.getGestureAction(this, prefKeyForGesture(dir));
-        if (!ActionRegistry.A_LAUNCH_APP.equals(ActionRegistry.actionIdOf(binding))) return null;
+        if (!ActionRegistry.usesAppIcon(ActionRegistry.actionIdOf(binding))) return null;
         String pkg = ActionRegistry.paramOf(binding);
         return (pkg == null || pkg.isEmpty()) ? null : pkg;
     }
@@ -2273,7 +2273,7 @@ public class FloatBallService extends Service
             itemsBox.addView(makeMenuItem(ActionRegistry.iconDrawable(this, binding),
                     ActionRegistry.name(this, binding),
                     () -> runAction(itemBinding),
-                    !ActionRegistry.A_LAUNCH_APP.equals(actionId)));
+                    !ActionRegistry.usesAppIcon(actionId)));
         }
         menuScroll.addView(itemsBox);
         menuPanel.addView(menuScroll, new LinearLayout.LayoutParams(
@@ -2596,15 +2596,38 @@ public class FloatBallService extends Service
     private float panelScale = 1f; // 面板宽度相对基准 48dp 的缩放因子，图标/内边距/圆角统一绑定
     private float panelPreviewBaseScale = 1.25f; // 预览开始时的缩放基准，用于等比 scale 预览
 
-    /** #26 尺寸解耦：最终面板宽高 = 基准宽/长 × 缩放系数（默认缩放 1.25 对应旧版观感，故除以 1.25 归一）。 */
+    /**
+     * #26 尺寸解耦：最终面板宽高 = 基准宽/长 × 缩放系数（默认缩放 1.25 对应旧版观感，故除以 1.25 归一）。
+     * 横屏修正：手机横过来后可用高度只剩竖屏的一半左右，而快键/图标按 dp 固定大小，
+     * 所以长度按「竖屏算出的物理长度」固定，横屏放不下就截到可用高度上限（撑满）。
+     * 盒子那种原生横屏（rotation 0）不算旋转横屏，仍按当前高度百分比算。
+     */
     private int[] panelStripSize() {
         float scaleFactor = panelScale / Prefs.DEFAULT_PANEL_SCALE;
         int stripW = (int) dp(Prefs.getPanelWidthDp(this) * scaleFactor);
         int topBound = statusBarHeightPx() + (int) dp(8);
         int bottomBound = screenH - (int) dp(40);
         int availH = Math.max((int) dp(240), bottomBound - topBound);
-        int stripH = (int) (availH * Prefs.getPanelHeightPct(this) * scaleFactor);
+        float pct = Prefs.getPanelHeightPct(this);
+        int stripH = (int) (availH * pct * scaleFactor);
+        if (isRotatedLandscape()) {
+            // 竖屏高度 = 横屏时的屏幕宽 screenW；放不下就截到可用高度（铺满）
+            int portraitAvailH = Math.max((int) dp(240), screenW - topBound - (int) dp(40));
+            int fixedH = (int) (portraitAvailH * pct * scaleFactor);
+            stripH = Math.min(availH, fixedH);
+        }
         return new int[]{stripW, stripH, topBound, availH};
+    }
+
+    /** 手机被横过来（rotation 90/270）；原生横屏/外接屏（rotation 0）返回 false。 */
+    private boolean isRotatedLandscape() {
+        try {
+            int rot = windowManager.getDefaultDisplay().getRotation();
+            return rot == android.view.Surface.ROTATION_90
+                    || rot == android.view.Surface.ROTATION_270;
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     @Override
@@ -2663,12 +2686,12 @@ public class FloatBallService extends Service
             String id = ActionRegistry.actionIdOf(binding);
             ActionRegistry.Action action = ActionRegistry.find(id);
             if (action == null || !action.available()) continue; // 低版本不支持的动作跳过
-            boolean isLaunch = ActionRegistry.A_LAUNCH_APP.equals(id);
+            boolean isAppIcon = ActionRegistry.usesAppIcon(id);
             // #4：侧面板快键里绑定「截屏」的那一格，短按截屏 / 长按开始录屏
             View qrow = ActionRegistry.A_SCREENSHOT.equals(id)
-                    ? makeScreenshotQuickRow(ActionRegistry.iconDrawable(this, binding), binding, !isLaunch)
+                    ? makeScreenshotQuickRow(ActionRegistry.iconDrawable(this, binding), binding, !isAppIcon)
                     : makePanelRow(ActionRegistry.iconDrawable(this, binding),
-                            () -> runAction(binding), !isLaunch);
+                            () -> runAction(binding), !isAppIcon);
             if (quickArea instanceof android.widget.GridLayout) {
                 android.widget.GridLayout.LayoutParams glp = new android.widget.GridLayout.LayoutParams();
                 int qi = quickArea.getChildCount(); // 尚未 add，当前数量即序号
@@ -2827,20 +2850,93 @@ public class FloatBallService extends Service
             icon = ContextCompat.getDrawable(this, IconSet.resolve(this, "settings"));
         }
         final Drawable launchIcon = icon;
-        return makePanelRowBase(
+        View row = makePanelRowBase(
                 launchIcon,
                 () -> {
                     closeSidePanel();
-                    try {
-                        Intent launch = new Intent(Intent.ACTION_MAIN)
-                                .addCategory(Intent.CATEGORY_LAUNCHER);
-                        launch.setClassName(pkg, cls);
-                        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                        startActivity(launch);
-                    } catch (Throwable t) {
-                        Toast.makeText(this, R.string.launch_fail, Toast.LENGTH_SHORT).show();
-                    }
+                    launchPanelApp(pkg, cls);
                 }, false, 1f);
+        // #3：普通态长按应用图标 → 快捷菜单（打开 / 小窗打开 / 应用信息 / 从面板移除）
+        row.setOnLongClickListener(v -> {
+            showPanelAppMenu(pkg, cls);
+            return true;
+        });
+        return row;
+    }
+
+    private void launchPanelApp(String pkg, String cls) {
+        try {
+            Intent launch = new Intent(Intent.ACTION_MAIN)
+                    .addCategory(Intent.CATEGORY_LAUNCHER);
+            launch.setClassName(pkg, cls);
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(launch);
+        } catch (Throwable t) {
+            Toast.makeText(this, R.string.launch_fail, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    /** #3：面板应用长按菜单。从 Service 弹窗需设悬浮窗类型（无 Activity token）。 */
+    private void showPanelAppMenu(final String pkg, final String cls) {
+        String appLabel = pkg;
+        try {
+            android.content.pm.ApplicationInfo ai = getPackageManager().getApplicationInfo(pkg, 0);
+            appLabel = String.valueOf(getPackageManager().getApplicationLabel(ai));
+        } catch (Throwable ignored) {}
+        final String label = appLabel;
+        closeSidePanel();
+        final String[] items = {
+                getString(R.string.panel_app_open),
+                getString(R.string.panel_app_float),
+                getString(R.string.panel_app_info),
+                getString(R.string.panel_app_remove)
+        };
+        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
+                .setTitle(label)
+                .setItems(items, (d, which) -> {
+                    switch (which) {
+                        case 0: launchPanelApp(pkg, cls); break;
+                        case 1: ActionRegistry.openInFloatWindow(this, pkg, cls); break;
+                        case 2: openPanelAppInfo(pkg); break;
+                        case 3: removePanelApp(pkg, label); break;
+                    }
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .create();
+        try {
+            android.view.Window w = dialog.getWindow();
+            if (w != null) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    w.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
+                } else {
+                    w.setType(WindowManager.LayoutParams.TYPE_PHONE);
+                }
+            }
+        } catch (Throwable ignored) {}
+        dialog.show();
+    }
+
+    private void openPanelAppInfo(String pkg) {
+        try {
+            Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.fromParts("package", pkg, null));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (Throwable t) {
+            Toast.makeText(this, R.string.nav_fail, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void removePanelApp(String pkg, String label) {
+        List<String> pkgs = new ArrayList<>();
+        boolean removed = false;
+        for (AppListCache.Entry e : orderedPanelApps()) {
+            if (e.pkg.equals(pkg)) { removed = true; continue; }
+            pkgs.add(e.pkg);
+        }
+        if (!removed) return;
+        Prefs.setPanelAppsOrder(this, pkgs);
+        Toast.makeText(this, getString(R.string.panel_app_removed, label), Toast.LENGTH_SHORT).show();
     }
 
     /** 按保存顺序填充面板应用列；末尾加「编辑」入口。编辑态下每行带删除角标 + 可拖动。 */

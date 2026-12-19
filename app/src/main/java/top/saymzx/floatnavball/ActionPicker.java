@@ -105,7 +105,9 @@ public final class ActionPicker {
                     if (r.id == null || !r.enabled) return;
                     dialog.dismiss();
                     if (ActionRegistry.A_LAUNCH_APP.equals(r.id)) {
-                        pickLaunchApp(ctx, currentBinding, callback);
+                        pickLaunchApp(ctx, currentBinding, callback, ActionRegistry.A_LAUNCH_APP);
+                    } else if (ActionRegistry.A_FLOAT_APP.equals(r.id)) {
+                        pickLaunchApp(ctx, currentBinding, callback, ActionRegistry.A_FLOAT_APP);
                     } else if (ActionRegistry.A_VOLUME.equals(r.id)) {
                         pickVolume(ctx, currentBinding, callback);
                     } else {
@@ -134,13 +136,15 @@ public final class ActionPicker {
         return dialog;
     }
 
-    private static void pickLaunchApp(final Activity ctx, String currentBinding, final OnPicked callback) {
+    private static void pickLaunchApp(final Activity ctx, String currentBinding, final OnPicked callback,
+                                      final String actionId) {
         List<AppListCache.Entry> apps = FloatBallService.loadLaunchableApps(ctx);
         if (apps.isEmpty()) {
             Toast.makeText(ctx, R.string.panel_no_apps, Toast.LENGTH_SHORT).show();
             return;
         }
         String curParam = ActionRegistry.paramOf(currentBinding);
+        ActionRegistry.Action action = ActionRegistry.find(actionId);
 
         // 搜索框（圆角浅灰底 + 搜索图标）
         int pad = (int) (16 * ctx.getResources().getDisplayMetrics().density);
@@ -180,12 +184,12 @@ public final class ActionPicker {
         });
 
         final AlertDialog dialog = rounded(new AlertDialog.Builder(ctx)
-                .setTitle(R.string.act_launch_app)
+                .setTitle(action != null ? action.nameRes : R.string.act_launch_app)
                 .setView(box)
                 .setNegativeButton(R.string.cancel, null)
         );
         list.setOnItemClickListener((parent, view, w, id) -> {
-            callback.onPicked(ActionRegistry.makeBinding(ActionRegistry.A_LAUNCH_APP, shown.get(w).pkg));
+            callback.onPicked(ActionRegistry.makeBinding(actionId, shown.get(w).pkg));
             dialog.dismiss();
         });
         dialog.show();

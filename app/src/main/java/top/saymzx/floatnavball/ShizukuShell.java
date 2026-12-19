@@ -68,4 +68,36 @@ final class ShizukuShell {
         try { stdin.close(); } catch (Throwable ignored) {}
         try { process.destroy(); } catch (Throwable ignored) {}
     }
+
+    /**
+     * 一次性执行一条命令并等待结束，返回命令输出（含 stderr，若命令里重定向了的话）。
+     * 写入后关掉 stdin：sh 执行完当前命令、读到 EOF 就自行退出。调用方必须放在后台线程。
+     */
+    static String exec(String command, long timeoutMs) throws Exception {
+        final ShizukuShell sh = open();
+        final java.io.InputStream in = sh.process.getInputStream();
+        final java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+        try {
+            sh.write(command);
+            try { sh.stdin.close(); } catch (Throwable ignored) {}
+            Thread reader = new Thread(() -> {
+                byte[] buf = new byte[4096];
+                int n;
+                try {
+                    while ((n = in.read(buf)) > 0) {
+                        synchronized (bos) { bos.write(buf, 0, n); }
+                    }
+                } catch (Throwable ignored) {}
+            }, "shizuku-read");
+            reader.setDaemon(true);
+            reader.start();
+            reader.join(timeoutMs);
+            try { in.close(); } catch (Throwable ignored) {}
+            String out;
+            synchronized (bos) { out = new String(bos.toByteArray(), "UTF-8"); }
+            return out;
+        } finally {
+            sh.close();
+        }
+    }
 }

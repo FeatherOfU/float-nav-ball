@@ -182,7 +182,7 @@ public class PanelLayoutActivity extends AppCompatActivity {
                     h.label.setText(R.string.panel_quick_add);
                 } else {
                     h.icon.setImageDrawable(ActionRegistry.iconDrawable(PanelLayoutActivity.this, binding));
-                    h.icon.setColorFilter(ActionRegistry.A_LAUNCH_APP.equals(ActionRegistry.actionIdOf(binding))
+                    h.icon.setColorFilter(ActionRegistry.usesAppIcon(ActionRegistry.actionIdOf(binding))
                             ? null
                             : androidx.core.content.ContextCompat.getColor(
                                     PanelLayoutActivity.this, R.color.text_primary));
@@ -192,7 +192,7 @@ public class PanelLayoutActivity extends AppCompatActivity {
             } else {
                 // 单列：图标+名字+移除，点整行换动作，右侧移除
                 h.icon.setImageDrawable(ActionRegistry.iconDrawable(PanelLayoutActivity.this, binding));
-                h.icon.setColorFilter(ActionRegistry.A_LAUNCH_APP.equals(ActionRegistry.actionIdOf(binding))
+                h.icon.setColorFilter(ActionRegistry.usesAppIcon(ActionRegistry.actionIdOf(binding))
                         ? null
                         : androidx.core.content.ContextCompat.getColor(
                                 PanelLayoutActivity.this, R.color.text_primary));

@@ -116,7 +116,7 @@ public class MenuCustomActivity extends AppCompatActivity {
             String id = ActionRegistry.actionIdOf(binding);
             ActionRegistry.Action action = ActionRegistry.find(id);
             h.icon.setImageDrawable(ActionRegistry.iconDrawable(MenuCustomActivity.this, binding));
-            h.icon.setColorFilter(ActionRegistry.A_LAUNCH_APP.equals(id) ? null
+            h.icon.setColorFilter(ActionRegistry.usesAppIcon(id) ? null
                     : androidx.core.content.ContextCompat.getColor(
                             MenuCustomActivity.this, R.color.text_primary));
             h.label.setText(ActionRegistry.name(MenuCustomActivity.this, binding));

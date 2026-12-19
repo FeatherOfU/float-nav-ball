@@ -9,6 +9,8 @@ import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraManager;
 import android.media.AudioManager;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.widget.Toast;
 
@@ -39,6 +41,7 @@ public final class ActionRegistry {
     public static final String A_APP_SETTINGS = "app_settings";
     public static final String A_SYSTEM_SETTINGS = "system_settings";
     public static final String A_LAUNCH_APP = "launch_app";
+    public static final String A_FLOAT_APP = "float_app";
     public static final String A_TORCH = "torch";
     public static final String A_VOLUME = "volume";
     public static final String A_NONE = ""; // 不绑定
@@ -82,6 +85,7 @@ public final class ActionRegistry {
             new Action(A_APP_SETTINGS, R.string.act_app_settings, R.drawable.ic_settings, "settings", 0, false),
             new Action(A_SYSTEM_SETTINGS, R.string.act_system_settings, R.drawable.ic_settings, "settings", 0, false),
             new Action(A_LAUNCH_APP, R.string.act_launch_app, R.drawable.ic_home, "home", 0, false),
+            new Action(A_FLOAT_APP, R.string.act_float_app, R.drawable.ic_recents, "recents", 0, false),
             new Action(A_TORCH, R.string.act_torch, R.drawable.ic_torch, "torch", 0, false),
             new Action(A_VOLUME, R.string.act_volume, R.drawable.ic_volume, "volume", 0, false)
     );
@@ -92,10 +96,15 @@ public final class ActionRegistry {
         return IconSet.resolve(ctx, action.iconKey);
     }
 
+    /** 是否显示真实应用图标的带参数动作（启动应用 / 小窗打开应用）。 */
+    public static boolean usesAppIcon(String id) {
+        return A_LAUNCH_APP.equals(id) || A_FLOAT_APP.equals(id);
+    }
+
     /** 绑定串对应的图标 Drawable：启动应用动作显示真实应用图标，其余按图标风格。 */
     public static android.graphics.drawable.Drawable iconDrawable(Context ctx, String binding) {
         String id = actionIdOf(binding);
-        if (A_LAUNCH_APP.equals(id)) {
+        if (usesAppIcon(id)) {
             String pkg = paramOf(binding);
             if (pkg != null && !pkg.isEmpty()) {
                 try {
@@ -154,7 +163,7 @@ public final class ActionRegistry {
         if (a == null) return ctx.getString(R.string.act_none);
         String base = ctx.getString(a.nameRes);
         String param = paramOf(binding);
-        if (A_LAUNCH_APP.equals(id) && !param.isEmpty()) {
+        if (usesAppIcon(id) && !param.isEmpty()) {
             String label = appLabel(ctx, param);
             return base + (label.isEmpty() ? "" : "：" + label);
         }
@@ -237,6 +246,9 @@ public final class ActionRegistry {
                 case A_LAUNCH_APP:
                     launchApp(ctx, param);
                     break;
+                case A_FLOAT_APP:
+                    openInFloatWindow(ctx, param, null);
+                    break;
                 case A_TORCH:
                     toggleTorch(ctx);
                     break;
@@ -277,6 +289,62 @@ public final class ActionRegistry {
         } catch (Throwable t) {
             Toast.makeText(ctx, R.string.launch_fail, Toast.LENGTH_SHORT).show();
         }
+    }
+
+    /**
+     * #3 小窗打开：第三方 App 没有公开 API 能把别的应用放进系统自由窗口，
+     * 只能借 Shizuku shell 执行 `am start --windowingMode 5`（freeform）。
+     * 设备是否支持取决于 ROM（三星 One UI 实测可行，其它机型待验证）。
+     */
+    public static void openInFloatWindow(Context ctx, String pkg, String cls) {
+        if (pkg == null || pkg.isEmpty()) {
+            Toast.makeText(ctx, R.string.launch_fail, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (cls == null || cls.isEmpty()) {
+            try {
+                Intent i = ctx.getPackageManager().getLaunchIntentForPackage(pkg);
+                if (i != null && i.getComponent() != null) cls = i.getComponent().getClassName();
+            } catch (Throwable ignored) {}
+        }
+        if (cls == null || cls.isEmpty()) {
+            Toast.makeText(ctx, R.string.launch_fail, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (!ShizukuShell.available()) {
+            Toast.makeText(ctx, R.string.float_window_need_shizuku, Toast.LENGTH_LONG).show();
+            return;
+        }
+        final String command = "am start --windowingMode 5 -n '" + pkg + "/" + cls + "' 2>&1";
+        final Context app = ctx.getApplicationContext();
+        Thread t = new Thread(() -> {
+            String out = null;
+            Throwable err = null;
+            try {
+                out = ShizukuShell.exec(command, 4000);
+            } catch (Throwable e) {
+                err = e;
+            }
+            final String o = out;
+            final Throwable e2 = err;
+            new Handler(Looper.getMainLooper()).post(() -> {
+                String msg = e2 != null ? String.valueOf(e2.getMessage()) : null;
+                if (msg == null && o != null) {
+                    String trimmed = o.trim();
+                    String lower = trimmed.toLowerCase(java.util.Locale.ROOT);
+                    if (trimmed.contains("Error") || trimmed.contains("Exception")
+                            || lower.contains("unsupported") || trimmed.contains("not allowed")) {
+                        msg = trimmed.split("\n")[0];
+                    }
+                }
+                if (msg != null) {
+                    Toast.makeText(app, app.getString(R.string.float_window_fail, msg), Toast.LENGTH_LONG).show();
+                } else {
+                    Toast.makeText(app, R.string.float_window_opening, Toast.LENGTH_SHORT).show();
+                }
+            });
+        }, "float-window-open");
+        t.start();
     }
 
     // 手电筒：camera2 torch，需 CAMERA 权限（在 manifest 声明）

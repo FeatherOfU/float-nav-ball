@@ -93,9 +93,14 @@
     <string name="act_app_settings">打开设置页</string>
     <string name="act_system_settings">系统设置</string>
     <string name="act_launch_app">启动指定应用</string>
+    <string name="act_float_app">小窗打开应用</string>
     <string name="act_torch">手电筒</string>
     <string name="act_volume">音量调节</string>
     <string name="act_none">不绑定</string>
+    <!-- 小窗（Shizuku shell: am start windowingMode 5） -->
+    <string name="float_window_need_shizuku">小窗打开需要 Shizuku：请先激活并授权本应用（实验室 → 录屏设置 可授权）</string>
+    <string name="float_window_fail">小窗打开失败：%1$s</string>
+    <string name="float_window_opening">正在小窗打开…</string>
     <!-- 录屏（验证原型） -->
     <string name="screen_record_started">录屏已开始，再点一次结束</string>
     <string name="screen_record_stopped">录屏已保存到相册</string>
@@ -294,6 +299,12 @@
     <string name="panel_add_app">添加应用</string>
     <string name="panel_add_app_search">搜索应用</string>
     <string name="panel_add_app_added">已添加：%1$s</string>
+    <!-- 面板应用长按菜单 -->
+    <string name="panel_app_open">打开</string>
+    <string name="panel_app_float">小窗打开</string>
+    <string name="panel_app_info">应用信息</string>
+    <string name="panel_app_remove">从面板移除</string>
+    <string name="panel_app_removed">已从面板移除：%1$s</string>
 
     <!-- 动作选择弹窗 -->
     <string name="action_picker_title">选择动作</string>
