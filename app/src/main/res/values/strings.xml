@@ -271,6 +271,7 @@
     <string name="lab_split_desc">长按面板应用时，弹窗里显示「分屏打开」选项</string>
     <string name="split_settings_switch">显示「分屏打开」</string>
     <string name="split_settings_summary">开启后，长按面板应用，弹窗里会出现「分屏打开」：把当前前台应用和这个应用分屏显示。关闭后弹窗里不显示这个选项。</string>
+    <string name="split_settings_notice">实验性功能，仅在 ColorOS 16 上测试通过。其他系统上可能无法使用。</string>
     <string name="back_tap_tips">用法：换手握持后，把手机往下扣一下、让背面朝天，球会平滑移到对侧边缘的相同高度。\n\n需要把手机翻回来、屏幕朝上，才能进行下一次换边。\n\n注意：此功能需常驻监听传感器，开启后会略微增加耗电。</string>
 
     <!-- 体感移动 -->
