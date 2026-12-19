@@ -665,7 +665,7 @@ public class FloatBallService extends Service
     }
 
     private void applyBallColorTo(NavBallView v) {
-        int idx = Prefs.getBallColorIndex(this);
+        int idx = Prefs.effectiveColorIndex(this, Prefs.getBallColorIndex(this));
         int[] colors = Prefs.ballColors(idx);
         v.setBallColors(colors[0], colors[1]);
         v.setMode(Prefs.getBallMode(this));
@@ -1037,7 +1037,7 @@ public class FloatBallService extends Service
     private void showJoystickLayer() {
         if (joystickAttached) return;
         joystickView = new top.saymzx.floatnavball.view.JoystickView(this);
-        int[] colors = Prefs.ballColors(Prefs.getBallColorIndex(this));
+        int[] colors = Prefs.ballColors(Prefs.effectiveColorIndex(this, Prefs.getBallColorIndex(this)));
         joystickView.setColors(colors[0], colors[1]);
         // 摇杆头外观与球本体一致：纯色 / 自定义背景图 + 遮罩
         joystickView.setAppearance(
@@ -1861,7 +1861,7 @@ public class FloatBallService extends Service
 
     private void applyRecallStyle(RecallDotView v) {
         if (v == null) return;
-        int idx = Prefs.getRecallColorIndex(this);
+        int idx = Prefs.effectiveColorIndex(this, Prefs.getRecallColorIndex(this));
         v.setDotStyle(Prefs.recallColor(idx),
                 Prefs.getRecallAlpha(this), Prefs.getRecallSizeDp(this));
         v.setMode(Prefs.getRecallMode(this));
@@ -2327,7 +2327,7 @@ public class FloatBallService extends Service
     /** 菜单配色 / 透明度实时生效；白/灰底时前景转深色、按压高亮也转深色。 */
     private void applyMenuStyle() {
         if (menuBg == null) return;
-        int idx = Prefs.getMenuColorIndex(this);
+        int idx = Prefs.effectiveColorIndex(this, Prefs.getMenuColorIndex(this));
         int alpha = (int) (Prefs.getMenuAlpha(this) * 255);
         int rgb = Prefs.paletteColorArgb(idx);
         boolean imageMode = Prefs.getMenuMode(this) == Prefs.MODE_IMAGE;
@@ -2712,7 +2712,7 @@ public class FloatBallService extends Service
     /** 侧面板配色 / 透明度实时生效；白底时快键图标反色成深色。 */
     private void applyPanelStyle() {
         if (strip == null || stripBg == null) return;
-        int idx = Prefs.getPanelColorIndex(this);
+        int idx = Prefs.effectiveColorIndex(this, Prefs.getPanelColorIndex(this));
         int alpha = (int) (Prefs.getPanelAlpha(this) * 255);
         int rgb = Prefs.panelColorArgb(idx);
         boolean imageMode = Prefs.getPanelMode(this) == Prefs.MODE_IMAGE;
@@ -3485,12 +3485,14 @@ public class FloatBallService extends Service
     // 主动轮询显示配置：远控软件用 wm size+density 双 override 时，
     // DisplayListener / onConfigurationChanged 可能不触发，改为每秒主动检测。
     private float lastDensity = -1f;
+    private int lastUiNight = -1;
     private final Handler displayPollHandler = new Handler(Looper.getMainLooper());
     private static final long DISPLAY_POLL_MS = 1000L;
     private final Runnable displayPollRunnable = new Runnable() {
         @Override
         public void run() {
             try {
+                detectUiModeChange();
                 Point p = new Point();
                 windowManager.getDefaultDisplay().getRealSize(p);
                 float density = getResources().getDisplayMetrics().density;
@@ -3503,6 +3505,22 @@ public class FloatBallService extends Service
             displayPollHandler.postDelayed(this, DISPLAY_POLL_MS);
         }
     };
+
+    /** 系统深浅色切换：让选了「跟随系统」的球/菜单/面板/召回点重新取色。 */
+    private void detectUiModeChange() {
+        int night = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        if (lastUiNight == -1) {
+            lastUiNight = night;
+            return;
+        }
+        if (night != lastUiNight) {
+            lastUiNight = night;
+            applyBallColor();
+            if (menuOpen) applyMenuStyle();
+            applyPanelStyle();
+            if (recallAttached) applyRecallStyle(recallDotView);
+        }
+    }
 
     /** 显示配置（尺寸或密度）变化：按干净比例把球放回对应位置，并同步球尺寸。 */
     private void onDisplayConfigChanged(int newW, int newH, float newDensity) {

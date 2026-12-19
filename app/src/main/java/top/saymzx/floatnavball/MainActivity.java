@@ -406,7 +406,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void refreshBallPreview() {
-        int idx = Prefs.getBallColorIndex(this);
+        int idx = Prefs.effectiveColorIndex(this, Prefs.getBallColorIndex(this));
         int[] colors = Prefs.ballColors(idx);
         binding.ballPreview.setBallColors(colors[0], colors[1]);
         binding.ballPreview.setMode(Prefs.getBallMode(this));

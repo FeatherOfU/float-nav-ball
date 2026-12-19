@@ -4,6 +4,9 @@
     <color name="primary">#56606E</color>
     <color name="primary_dark">#454D59</color>
     <color name="on_primary">#FFFFFF</color>
+    <!-- DayNight 主题容器色：写进资源，夜间目录可覆盖 -->
+    <color name="primary_container">#E3E7EC</color>
+    <color name="on_primary_container">#1A1F26</color>
     <color name="surface">#FFFBFE</color>
     <color name="background">#F5F6F8</color>
     <color name="text_primary">#1C1E23</color>
@@ -16,4 +19,7 @@
     <color name="text_tertiary">#9AA0A8</color>
     <color name="green_ok">#1E9E5A</color>
     <color name="amber_warn">#C77700</color>
+    <!-- 按压高亮底 / 引导卡片选中底（夜间目录覆盖） -->
+    <color name="row_press">#EDEFF2</color>
+    <color name="onboard_selected">#F0F3F7</color>
 </resources>

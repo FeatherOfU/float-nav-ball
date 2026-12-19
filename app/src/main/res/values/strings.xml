@@ -29,6 +29,7 @@
     <string name="color_black">黑</string>
     <string name="color_white">白</string>
     <string name="color_gray">灰</string>
+    <string name="color_follow">跟随系统</string>
 
     <!-- 提示 -->
     <string name="need_overlay_permission">请先授予「显示在其他应用上层」权限</string>

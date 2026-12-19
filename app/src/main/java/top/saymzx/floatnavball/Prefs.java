@@ -73,6 +73,23 @@ public final class Prefs {
     public static final int COLOR_GRAY = 0;
     public static final int COLOR_BLACK = 1;
     public static final int COLOR_WHITE = 2;
+    /** 跟随系统深浅色：纯色模式下只在黑/白之间切换，灰永不生效。 */
+    public static final int COLOR_FOLLOW = 3;
+
+    /**
+     * 把存储的配色档位解析成实际生效档位。
+     * 「跟随系统」按当前系统 UI 模式转成黑（深色）/白（浅色），其余档位原样返回。
+     * 该方法只影响纯色取色；自定义背景模式在调用方另行跳过，不受影响。
+     */
+    public static int effectiveColorIndex(Context ctx, int stored) {
+        if (stored == COLOR_FOLLOW) {
+            int night = ctx.getResources().getConfiguration().uiMode
+                    & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
+            return night == android.content.res.Configuration.UI_MODE_NIGHT_YES
+                    ? COLOR_BLACK : COLOR_WHITE;
+        }
+        return stored;
+    }
 
     public static float getRecallSizeDp(Context ctx) {
         return clamp(get(ctx).getFloat(KEY_RECALL_SIZE_DP, DEFAULT_RECALL_SIZE_DP),
@@ -95,11 +112,11 @@ public final class Prefs {
     }
 
     public static int getRecallColorIndex(Context ctx) {
-        return clampInt(get(ctx).getInt(KEY_RECALL_COLOR, COLOR_GRAY), 0, 2);
+        return clampInt(get(ctx).getInt(KEY_RECALL_COLOR, COLOR_GRAY), 0, 3);
     }
 
     public static void setRecallColorIndex(Context ctx, int index) {
-        get(ctx).edit().putInt(KEY_RECALL_COLOR, clampInt(index, 0, 2)).apply();
+        get(ctx).edit().putInt(KEY_RECALL_COLOR, clampInt(index, 0, 3)).apply();
     }
 
     public static int recallColor(int index) {
@@ -158,11 +175,11 @@ public final class Prefs {
     public static final float MAX_PANEL_ALPHA = 1.0f;
 
     public static int getPanelColorIndex(Context ctx) {
-        return clampInt(get(ctx).getInt(KEY_PANEL_COLOR, COLOR_WHITE), 0, 2);
+        return clampInt(get(ctx).getInt(KEY_PANEL_COLOR, COLOR_WHITE), 0, 3);
     }
 
     public static void setPanelColorIndex(Context ctx, int index) {
-        get(ctx).edit().putInt(KEY_PANEL_COLOR, clampInt(index, 0, 2)).apply();
+        get(ctx).edit().putInt(KEY_PANEL_COLOR, clampInt(index, 0, 3)).apply();
     }
 
     public static float getPanelAlpha(Context ctx) {
@@ -196,11 +213,11 @@ public final class Prefs {
 
     public static int getMenuColorIndex(Context ctx) {
         // 默认跟随侧面板配色，保持两者视觉语言一致
-        return clampInt(get(ctx).getInt(KEY_MENU_COLOR, getPanelColorIndex(ctx)), 0, 2);
+        return clampInt(get(ctx).getInt(KEY_MENU_COLOR, getPanelColorIndex(ctx)), 0, 3);
     }
 
     public static void setMenuColorIndex(Context ctx, int index) {
-        get(ctx).edit().putInt(KEY_MENU_COLOR, clampInt(index, 0, 2)).apply();
+        get(ctx).edit().putInt(KEY_MENU_COLOR, clampInt(index, 0, 3)).apply();
     }
 
     public static float getMenuAlpha(Context ctx) {
@@ -228,11 +245,11 @@ public final class Prefs {
 
     public static int getBallColorIndex(Context ctx) {
         // 默认白色（全新安装的统一视觉）
-        return clampInt(get(ctx).getInt(KEY_BALL_COLOR, COLOR_WHITE), 0, 2);
+        return clampInt(get(ctx).getInt(KEY_BALL_COLOR, COLOR_WHITE), 0, 3);
     }
 
     public static void setBallColorIndex(Context ctx, int index) {
-        get(ctx).edit().putInt(KEY_BALL_COLOR, clampInt(index, 0, 2)).apply();
+        get(ctx).edit().putInt(KEY_BALL_COLOR, clampInt(index, 0, 3)).apply();
     }
 
     /** 球体填充色 + 图标色：黑/白/灰三档，图标色与填充色对比反转。 */
@@ -323,7 +340,7 @@ public final class Prefs {
 
     /** 全局颜色预设：把黑白灰配色应用到四个组件，并把四者都切回纯色模式。 */
     public static void applyGlobalColor(Context ctx, int color) {
-        int c = clampInt(color, 0, 2);
+        int c = clampInt(color, 0, 3);
         get(ctx).edit()
                 .putInt(KEY_BALL_COLOR, c)
                 .putInt(KEY_MENU_COLOR, c)

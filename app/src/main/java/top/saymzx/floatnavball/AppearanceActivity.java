@@ -29,7 +29,7 @@ import java.util.UUID;
 
 /**
  * 外观设置页（#28）：两个页签。
- *  - 纯色：全局预设黑白灰（四组件一致才高亮）+ 各组件独立黑白灰。
+ *  - 纯色：全局预设黑白灰+跟随系统（四组件一致才高亮）+ 各组件独立黑白灰+跟随系统。
  *  - 自定义背景：四个组件各自从相册选图（中心裁切），菜单/面板可调遮罩深浅；
  *    选图后该组件的黑白灰不生效。
  */
@@ -37,10 +37,10 @@ public class AppearanceActivity extends AppCompatActivity {
 
     private static final int REQ_PICK = 2001;
     private static final int[] COLORS = {
-            Prefs.COLOR_WHITE, Prefs.COLOR_GRAY, Prefs.COLOR_BLACK
+            Prefs.COLOR_WHITE, Prefs.COLOR_GRAY, Prefs.COLOR_BLACK, Prefs.COLOR_FOLLOW
     };
     private static final int[] COLOR_LABELS = {
-            R.string.color_white, R.string.color_gray, R.string.color_black
+            R.string.color_white, R.string.color_gray, R.string.color_black, R.string.color_follow
     };
 
     private LinearLayout container;
@@ -230,19 +230,11 @@ public class AppearanceActivity extends AppCompatActivity {
         // 全局预设
         LinearLayout gbody = newCard(R.string.appearance_global, R.string.appearance_global_hint);
         gbody.addView(label(R.string.appearance_color));
-        LinearLayout grow = buttonRow();
         int uniform = Prefs.uniformColor(this);
-        for (int i = 0; i < COLORS.length; i++) {
-            MaterialButton b = button(COLOR_LABELS[i]);
-            final int c = COLORS[i];
-            b.setAlpha(uniform == c ? 1f : 0.4f);
-            b.setOnClickListener(v -> {
-                Prefs.applyGlobalColor(this, c);
-                rebuild();
-            });
-            grow.addView(b);
-        }
-        gbody.addView(grow);
+        addColorButtons(gbody, null, c -> uniform == c, c -> {
+            Prefs.applyGlobalColor(this, c);
+            rebuild();
+        });
         container.addView(newCardView(gbody));
 
         // 四组件独立
@@ -259,22 +251,41 @@ public class AppearanceActivity extends AppCompatActivity {
     private interface IntGetter { int get(); }
     private interface IntSetter { void set(int v); }
 
+    /** 颜色按钮布局：白/灰/黑一行等宽，「跟随系统」单独一行占满，避免四字被挤成竖排。 */
+    private interface BoolGetter { boolean get(int c); }
+    private interface ColorClick { void on(int c); }
+
+    private void addColorButtons(LinearLayout body, String colorKey,
+                                 BoolGetter selected, ColorClick click) {
+        // 第一行：白 / 灰 / 黑
+        LinearLayout row1 = buttonRow();
+        for (int i = 0; i < 3; i++) {
+            final int c = COLORS[i];
+            MaterialButton b = button(COLOR_LABELS[i]);
+            if (colorKey != null) b.setTag("c:" + colorKey + ":" + c);
+            b.setAlpha(selected.get(c) ? 1f : 0.4f);
+            b.setOnClickListener(v -> click.on(c));
+            row1.addView(b);
+        }
+        body.addView(row1);
+        // 第二行：跟随系统（独占整行）
+        LinearLayout row2 = buttonRow();
+        final int follow = COLORS[3];
+        MaterialButton fb = button(COLOR_LABELS[3]);
+        if (colorKey != null) fb.setTag("c:" + colorKey + ":" + follow);
+        fb.setAlpha(selected.get(follow) ? 1f : 0.4f);
+        fb.setOnClickListener(v -> click.on(follow));
+        row2.addView(fb);
+        body.addView(row2);
+    }
+
     private void buildSolidComponent(int titleRes, String colorKey, IntGetter getter, IntSetter setter) {
         LinearLayout body = newCard(titleRes, 0);
         body.addView(label(R.string.appearance_color));
-        LinearLayout row = buttonRow();
-        for (int i = 0; i < COLORS.length; i++) {
-            MaterialButton b = button(COLOR_LABELS[i]);
-            final int c = COLORS[i];
-            b.setTag("c:" + colorKey + ":" + c);
-            b.setAlpha(getter.get() == c ? 1f : 0.4f);
-            b.setOnClickListener(v -> {
-                setter.set(c);
-                refreshSolidButtons();
-            });
-            row.addView(b);
-        }
-        body.addView(row);
+        addColorButtons(body, colorKey, c -> getter.get() == c, c -> {
+            setter.set(c);
+            refreshSolidButtons();
+        });
         container.addView(newCardView(body));
     }
 
@@ -555,10 +566,15 @@ public class AppearanceActivity extends AppCompatActivity {
     }
 
     private MaterialButton button(int labelRes) {
+        return button(labelRes, 1f);
+    }
+
+    /** weight 默认为 1；「跟随系统」四个字需要更宽，传更大的 weight 避免竖排。 */
+    private MaterialButton button(int labelRes, float weight) {
         MaterialButton b = new MaterialButton(this);
         b.setText(labelRes);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, weight);
         lp.setMargins(0, 0, (int) dp(6), 0);
         b.setLayoutParams(lp);
         b.setMinimumWidth(0);
