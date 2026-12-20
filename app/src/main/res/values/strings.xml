@@ -113,6 +113,7 @@
     <string name="screen_record_stopped">录屏已保存到相册</string>
     <string name="screen_record_saved_path">录屏已保存，稍后可在相册查看：%1$s</string>
     <string name="screen_record_denied">未获得录屏授权</string>
+    <string name="screen_record_audio_denied">未授予录音权限，本次录屏没有声音</string>
     <string name="screen_record_shizuku_unavailable">Shizuku 不可用，请先激活并授权本应用</string>
     <!-- 录屏设置（实验室） -->
     <string name="record_title">录屏设置</string>
@@ -121,9 +122,9 @@
     <string name="record_route_title">录屏路线</string>
     <string name="record_route_none_desc">不启用：动作库里没有录屏动作。</string>
     <string name="record_route_none">不启用</string>
-    <string name="record_route_shizuku_desc">Shizuku 无感：不弹授权框、无录屏指示。需激活 Shizuku 并授权本应用。</string>
+    <string name="record_route_shizuku_desc">Shizuku 无感：不弹授权框、无录屏指示（不录声音）。需激活 Shizuku 并授权本应用。</string>
     <string name="record_route_shizuku">Shizuku 无感录屏</string>
-    <string name="record_route_normal_desc">常规：每次录制会弹系统授权框，无需 Shizuku。</string>
+    <string name="record_route_normal_desc">常规：每次录制会弹系统授权框，无需 Shizuku；会录下系统内部声音（Android 10+，需授予录音权限）。</string>
     <string name="record_route_normal">常规录屏</string>
     <string name="record_route_tip">兼容性提示：Shizuku 无感录屏依赖 shell 录屏能力，部分品牌的定制系统会限制该能力，可能出现无法录制的情况。若 Shizuku 路线录不出视频，请改用常规录屏。</string>
     <string name="record_shizuku_grant">授权 Shizuku</string>

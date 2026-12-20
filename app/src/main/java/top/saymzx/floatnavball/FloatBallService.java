@@ -3651,6 +3651,7 @@ public class FloatBallService extends Service
             return;
         }
         if (route == Prefs.RECORD_ROUTE_SHIZUKU) {
+            // Shizuku 路线保持纯无感：不弹授权框、不录声音
             startService(new Intent(this, ShizukuRecordService.class));
         } else {
             Intent i = new Intent(this, ScreenRecordAuthActivity.class);

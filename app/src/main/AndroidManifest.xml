@@ -22,6 +22,8 @@
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <!-- 手电筒动作（camera2 torch） -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- 常规录屏内录音频（Android 10+ AudioPlaybackCapture 需要录音权限） -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <!-- Android 11+ 包可见性：不声明就查不全可启动应用列表 -->

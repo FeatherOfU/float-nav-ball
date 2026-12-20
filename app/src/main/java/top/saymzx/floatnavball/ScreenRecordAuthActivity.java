@@ -1,7 +1,9 @@
 package top.saymzx.floatnavball;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.media.projection.MediaProjectionManager;
 import android.os.Build;
 import android.os.Bundle;
@@ -15,10 +17,33 @@ import android.widget.Toast;
 public class ScreenRecordAuthActivity extends Activity {
 
     private static final int REQ_CAPTURE = 2001;
+    private static final int REQ_AUDIO_PERM = 2002;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // 常规录屏会顺手录系统内部声音（Android 10+）：先要录音权限；拒绝也照录，只是没声音
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                && checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                        != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_AUDIO_PERM);
+            return;
+        }
+        startProjectionRequest();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_AUDIO_PERM) {
+            if (grantResults.length == 0 || grantResults[0] != PackageManager.PERMISSION_GRANTED) {
+                Toast.makeText(this, R.string.screen_record_audio_denied, Toast.LENGTH_SHORT).show();
+            }
+            startProjectionRequest();
+        }
+    }
+
+    private void startProjectionRequest() {
         MediaProjectionManager mpm =
                 (MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
         if (mpm == null) {

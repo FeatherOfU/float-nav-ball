@@ -956,6 +956,7 @@ public final class ActionRegistry {
     private static void toggleScreenRecord(Context ctx) {
         int route = Prefs.getRecordRoute(ctx);
         if (route == Prefs.RECORD_ROUTE_SHIZUKU) {
+            // Shizuku 路线保持纯无感：不弹授权框、不录声音（内录只有常规路线有）
             if (ShizukuRecordService.isRecording()) {
                 ctx.sendBroadcast(new Intent(ShizukuRecordService.ACTION_STOP)
                         .setPackage(ctx.getPackageName()));
