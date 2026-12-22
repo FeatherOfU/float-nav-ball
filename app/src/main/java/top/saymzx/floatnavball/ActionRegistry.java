@@ -43,6 +43,8 @@ public final class ActionRegistry {
     public static final String A_LAUNCH_APP = "launch_app";
     public static final String A_FLOAT_APP = "float_app";
     public static final String A_SPLIT_APP = "split_app";
+    public static final String A_MACRO = "macro_play";
+    public static final String A_MACRO_REC = "macro_record";
     public static final String A_TORCH = "torch";
     public static final String A_VOLUME = "volume";
     public static final String A_NONE = ""; // 不绑定
@@ -88,6 +90,8 @@ public final class ActionRegistry {
             new Action(A_LAUNCH_APP, R.string.act_launch_app, R.drawable.ic_home, "home", 0, false),
             new Action(A_FLOAT_APP, R.string.act_float_app, R.drawable.ic_recents, "recents", 0, false),
             new Action(A_SPLIT_APP, R.string.act_split_app, R.drawable.ic_recents, "recents", 0, false),
+        new Action(A_MACRO, R.string.act_macro, R.drawable.ic_recents, "recents", 0, false),
+        new Action(A_MACRO_REC, R.string.act_macro_record, R.drawable.ic_recents, "recents", 0, false),
             new Action(A_TORCH, R.string.act_torch, R.drawable.ic_torch, "torch", 0, false),
             new Action(A_VOLUME, R.string.act_volume, R.drawable.ic_volume, "volume", 0, false)
     );
@@ -176,6 +180,15 @@ public final class ActionRegistry {
         if (A_VOLUME.equals(id) && !param.isEmpty()) {
             return base + "：" + volumeStreamName(ctx, param);
         }
+        if (A_MACRO.equals(id) && !param.isEmpty()) {
+            if (param.startsWith("g:")) {
+                org.json.JSONObject g = MacroStore.getGroup(ctx, param.substring(2));
+                return base + "：" + (g == null ? ctx.getString(R.string.macro_not_found) : MacroStore.name(g))
+                        + ctx.getString(R.string.macro_group_suffix);
+            }
+            org.json.JSONObject m = MacroStore.get(ctx, param);
+            return base + "：" + (m == null ? ctx.getString(R.string.macro_not_found) : MacroStore.name(m));
+        }
         return base;
     }
 
@@ -258,6 +271,18 @@ public final class ActionRegistry {
                 case A_SPLIT_APP:
                     trySplitByForeground(ctx, param);
                     break;
+                case A_MACRO:
+                    if (param == null || param.isEmpty()) {
+                        Toast.makeText(ctx, R.string.macro_not_found, Toast.LENGTH_SHORT).show();
+                    } else if (param.startsWith("g:")) {
+                        MacroPlayer.toggleGroup(ctx, param.substring(2));
+                    } else {
+                        MacroPlayer.toggle(ctx, param);
+                    }
+                    break;
+                case A_MACRO_REC:
+                    startMacroRecordControl(ctx);
+                    break;
                 case A_TORCH:
                     toggleTorch(ctx);
                     break;
@@ -268,6 +293,23 @@ public final class ActionRegistry {
             }
         } catch (Throwable t) {
             Toast.makeText(ctx, R.string.nav_fail, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    /** #24 动作库里的「录制操作」：直接弹录制控制悬浮窗（和操作录制页的「去录制」一样）。 */
+    private static void startMacroRecordControl(Context ctx) {
+        if (MacroRecorder.isRecording()) {
+            Toast.makeText(ctx, R.string.macro_recording_hint, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            Intent i = new Intent(ctx, FloatBallService.class);
+            i.setAction(FloatBallService.ACTION_MACRO_CTL);
+            ctx.startService(i);
+            Toast.makeText(ctx, R.string.macro_ctl_hint, Toast.LENGTH_LONG).show();
+        } catch (Throwable t) {
+            Toast.makeText(ctx, ctx.getString(R.string.macro_record_fail, String.valueOf(t.getMessage())),
+                    Toast.LENGTH_LONG).show();
         }
     }
 

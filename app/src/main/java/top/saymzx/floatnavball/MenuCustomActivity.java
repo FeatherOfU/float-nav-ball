@@ -121,15 +121,23 @@ public class MenuCustomActivity extends AppCompatActivity {
                             MenuCustomActivity.this, R.color.text_primary));
             h.label.setText(ActionRegistry.name(MenuCustomActivity.this, binding));
             // 长按行由 ItemTouchHelper 处理拖拽排序；短按换动作，右侧按钮删除
-            h.itemView.setOnClickListener(v ->
-                    ActionPicker.show(MenuCustomActivity.this, binding, binding2 -> {
-                        items.set(p, binding2);
-                        adapter.notifyItemChanged(p);
-                        persist();
-                    }, true));
+            // 位置不能用 onBind 时捕获的 pos：删/排之后它可能已过期，会 IndexOutOfBounds，得实时取。
+            h.itemView.setOnClickListener(v -> {
+                int cp = h.getBindingAdapterPosition();
+                if (cp == androidx.recyclerview.widget.RecyclerView.NO_POSITION || cp >= items.size()) return;
+                ActionPicker.show(MenuCustomActivity.this, items.get(cp), binding2 -> {
+                    int cp2 = h.getBindingAdapterPosition();
+                    if (cp2 == androidx.recyclerview.widget.RecyclerView.NO_POSITION || cp2 >= items.size()) return;
+                    items.set(cp2, binding2);
+                    adapter.notifyItemChanged(cp2);
+                    persist();
+                }, true);
+            });
             h.delete.setOnClickListener(v -> {
-                items.remove(p);
-                adapter.notifyItemRemoved(p);
+                int cp = h.getBindingAdapterPosition();
+                if (cp == androidx.recyclerview.widget.RecyclerView.NO_POSITION || cp >= items.size()) return;
+                items.remove(cp);
+                adapter.notifyItemRemoved(cp);
                 persist();
             });
         }

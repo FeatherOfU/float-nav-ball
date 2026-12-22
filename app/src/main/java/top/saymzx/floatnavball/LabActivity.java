@@ -27,6 +27,8 @@ public class LabActivity extends AppCompatActivity {
                 startActivity(new Intent(this, RecordSettingsActivity.class)));
         findViewById(R.id.rowSplit).setOnClickListener(v ->
                 startActivity(new Intent(this, SplitSettingsActivity.class)));
+        findViewById(R.id.rowMacro).setOnClickListener(v ->
+                startActivity(new Intent(this, MacroActivity.class)));
     }
 
     @Override

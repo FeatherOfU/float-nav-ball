@@ -126,6 +126,21 @@
             android:exported="false"
             android:label="@string/record_title" />
 
+        <activity
+            android:name=".MacroActivity"
+            android:exported="false"
+            android:label="@string/macro_title" />
+
+        <activity
+            android:name=".MacroGroupActivity"
+            android:exported="false"
+            android:label="@string/macro_group_title" />
+
+        <activity
+            android:name=".MacroGroupEditActivity"
+            android:exported="false"
+            android:label="@string/macro_group_title" />
+
         <!-- 分屏打开设置页（实验室） -->
         <activity
             android:name=".SplitSettingsActivity"

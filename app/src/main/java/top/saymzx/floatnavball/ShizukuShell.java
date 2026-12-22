@@ -63,6 +63,9 @@ final class ShizukuShell {
         stdin.flush();
     }
 
+    /** shell 会话的 stdout（给 getevent 这种持续输出用）。 */
+    java.io.InputStream input() { return process.getInputStream(); }
+
     /** 结束 shell 会话。 */
     void close() {
         try { stdin.close(); } catch (Throwable ignored) {}

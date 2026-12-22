@@ -106,6 +106,9 @@ public class FloatBallService extends Service
     public static final String ACTION_PREVIEW_HIDE = "top.saymzx.floatnavball.PREVIEW_HIDE";
     public static final String ACTION_PREVIEW_REFRESH = "top.saymzx.floatnavball.PREVIEW_REFRESH";
     public static final String ACTION_REFRESH_ICONS = "top.saymzx.floatnavball.REFRESH_ICONS";
+    public static final String ACTION_MACRO_HIDE = "top.saymzx.floatnavball.MACRO_HIDE";
+    public static final String ACTION_MACRO_SHOW = "top.saymzx.floatnavball.MACRO_SHOW";
+    public static final String ACTION_MACRO_CTL = "top.saymzx.floatnavball.MACRO_CTL";
     public static final String EXTRA_PREVIEW_KIND = "preview_kind";
 
     // 拖滑条时的真实元素预览：临时把已有元素显示到原位并设为非触摸，松手恢复
@@ -413,6 +416,18 @@ public class FloatBallService extends Service
             if (panelOpen) closeSidePanel(false);
             return START_STICKY;
         }
+        if (intent != null && ACTION_MACRO_HIDE.equals(intent.getAction())) {
+            setMacroBallHidden(true);
+            return START_STICKY;
+        }
+        if (intent != null && ACTION_MACRO_SHOW.equals(intent.getAction())) {
+            setMacroBallHidden(false);
+            return START_STICKY;
+        }
+        if (intent != null && ACTION_MACRO_CTL.equals(intent.getAction())) {
+            showMacroControl();
+            return START_STICKY;
+        }
 
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(NOTIF_ID, buildNotification(),
@@ -443,6 +458,7 @@ public class FloatBallService extends Service
     @Override
     public void onDestroy() {
         running = false;
+        hideMacroControl();
         autoHideHandler.removeCallbacks(autoHideRunnable);
         cancelMotion();
         displayPollHandler.removeCallbacks(displayPollRunnable);
@@ -1306,6 +1322,14 @@ public class FloatBallService extends Service
     }
 
     private void handleBallTap() {
+        // #24 操作录制中：点球 = 停止录制（把球这一下的触摸也剔掉）
+        if (MacroRecorder.isRecording()) {
+            MacroRecorder.setExcludeRect((int) curBallX, (int) curBallY,
+                    (int) (curBallX + ballSizePx), (int) (curBallY + ballSizePx));
+            MacroRecorder.stop(this);
+            hideMacroControl();
+            return;
+        }
         // 手势模式：单击暂定不绑定，双击=返回（250ms 内第二次点击）
         // 边缘半隐藏态：无论哪种模式，点击都先弹出为完全可见（手势模式的双击逻辑不能吞掉这个）
         if (ballState == STATE_EDGE) {
@@ -1331,6 +1355,142 @@ public class FloatBallService extends Service
         // 菜单模式：原逻辑
         if (menuOpen) removeMenu();
         else openMenu();
+    }
+
+    // #24 操作录制回放时：把球藏起来且不可触摸，免得注入的触点落在球上被它截走
+    private boolean macroBallHidden = false;
+
+    private void setMacroBallHidden(boolean hide) {
+        try {
+            if (hide == macroBallHidden) return;
+            if (ballView == null || ballParams == null) return;
+            if (hide) {
+                // 球菜单点的回放：removeMenu() 是带 170ms 淡出动画、动画完才 removeView 的，
+                // 这期间那层全屏可点的菜单窗还在 → 回放的第一个手势会被它吃掉。
+                // 所以回放前用 forceRemoveMenu() 立刻把菜单（含淡出中的旧窗）清干净。
+                forceRemoveMenu();
+                if (panelOpen) closeSidePanel(false);
+                ballParams.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            } else {
+                ballParams.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            }
+            windowManager.updateViewLayout(ballView, ballParams);
+            if (hide) ballView.setAlpha(0f); else applyBallAlpha();
+            macroBallHidden = hide;
+        } catch (Throwable ignored) {}
+    }
+
+    // ---------------- #24 操作录制：录制控制悬浮窗（开始 / 结束） ----------------
+
+    private android.widget.TextView macroCtlView;
+    private WindowManager.LayoutParams macroCtlParams;
+
+    private void showMacroControl() {
+        if (macroCtlView != null) { updateMacroControl(); return; }
+        try {
+            android.widget.TextView tv = new android.widget.TextView(this);
+            tv.setTextSize(14f);
+            tv.setTextColor(0xFFFFFFFF);
+            tv.setGravity(android.view.Gravity.CENTER);
+            tv.setPadding((int) dp(16), (int) dp(10), (int) dp(16), (int) dp(10));
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+            bg.setColor(0xCC1C1E23);
+            bg.setCornerRadius(dp(22));
+            tv.setBackground(bg);
+            tv.setOnClickListener(v -> onMacroControlTap());
+            tv.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            int cw = tv.getMeasuredWidth(), ch = tv.getMeasuredHeight();
+            WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                    WindowManager.LayoutParams.WRAP_CONTENT,
+                    WindowManager.LayoutParams.WRAP_CONTENT,
+                    overlayType(),
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                            | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                    PixelFormat.TRANSLUCENT);
+            lp.gravity = Gravity.TOP | Gravity.START;
+            // 默认屏幕顶部中间，但要避开状态栏触摸热区（和悬浮球一样留 topGuard 高度）
+            lp.x = Math.max(0, (screenW - cw) / 2);
+            lp.y = (int) topGuardPx();
+            if (Build.VERSION.SDK_INT >= 28) {
+                lp.layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+            }
+            if (Build.VERSION.SDK_INT >= 30) lp.setFitInsetsTypes(0);
+            attachMacroDrag(tv, lp, cw, ch);
+            windowManager.addView(tv, lp);
+            macroCtlView = tv;
+            macroCtlParams = lp;
+            updateMacroControl();
+        } catch (Throwable ignored) {}
+    }
+
+    /** 录制控制悬浮窗：可以按住拖动（松手不动 = 点击）。y 不低于 topGuard，免得触摸被状态栏抢走。 */
+    private void attachMacroDrag(final View v, final WindowManager.LayoutParams lp,
+                                 final int w, final int h) {
+        v.setOnTouchListener(new View.OnTouchListener() {
+            float downRawX, downRawY;
+            int startX, startY;
+            boolean moved;
+
+            @Override
+            public boolean onTouch(View view, MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downRawX = e.getRawX();
+                        downRawY = e.getRawY();
+                        startX = lp.x;
+                        startY = lp.y;
+                        moved = false;
+                        return true;
+                    case MotionEvent.ACTION_MOVE: {
+                        float dx = e.getRawX() - downRawX;
+                        float dy = e.getRawY() - downRawY;
+                        if (!moved && (Math.abs(dx) > dp(6) || Math.abs(dy) > dp(6))) moved = true;
+                        if (moved) {
+                            lp.x = Math.max(0, Math.min(startX + (int) dx, screenW - w));
+                            lp.y = Math.max((int) topGuardPx(),
+                                    Math.min(startY + (int) dy, screenH - h));
+                            try { windowManager.updateViewLayout(view, lp); } catch (Throwable ignored) {}
+                        }
+                        return true;
+                    }
+                    case MotionEvent.ACTION_UP:
+                        if (!moved) view.performClick();
+                        return true;
+                    case MotionEvent.ACTION_CANCEL:
+                        return true;
+                }
+                return false;
+            }
+        });
+    }
+
+    private void updateMacroControl() {
+        if (macroCtlView == null) return;
+        macroCtlView.setText(MacroRecorder.isRecording() ? "■ 结束录制" : "● 开始录制");
+    }
+
+    private void hideMacroControl() {
+        try { if (macroCtlView != null) windowManager.removeViewImmediate(macroCtlView); } catch (Throwable ignored) {}
+        macroCtlView = null;
+        macroCtlParams = null;
+    }
+
+    private void onMacroControlTap() {
+        try {
+            int[] loc = new int[2];
+            macroCtlView.getLocationOnScreen(loc);
+            int w = macroCtlView.getWidth(), h = macroCtlView.getHeight();
+            // 这一下点悬浮窗的触摸要剔掉（开始和结束都是）
+            MacroRecorder.setExcludeRect(loc[0], loc[1], loc[0] + w, loc[1] + h);
+            if (MacroRecorder.isRecording()) {
+                MacroRecorder.stop(this);
+                hideMacroControl();
+            } else {
+                if (MacroRecorder.start(this)) updateMacroControl();
+            }
+        } catch (Throwable ignored) {}
     }
 
     /** 顶部守卫高度：状态栏带区在本机约 188px(≈63dp)，取 70dp 留余量。 */

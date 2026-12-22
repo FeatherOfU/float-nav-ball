@@ -43,8 +43,179 @@ public class NavBallAccessibilityService extends AccessibilityService {
 
     @Override
     public void onDestroy() {
+        hideMacroStopBubble();
+        hideMacroTouch();
         instance = null;
         super.onDestroy();
+    }
+
+    // ---------------- #24 操作录制：回放时的「停止回放」小气泡 ----------------
+
+    private android.view.View macroStopView;
+
+    /**
+     * 回放宏时显示一个可点的「停止回放」小气泡（无障碍悬浮窗）。
+     * 固定在屏幕顶部中间（录屏一般很少点到那儿），按钮做小一点。
+     */
+    public void showMacroStopBubble(final Runnable onClick) {
+        hideMacroStopBubble();
+        try {
+            android.view.WindowManager wm = (android.view.WindowManager) getSystemService(WINDOW_SERVICE);
+            if (wm == null) return;
+            float d = getResources().getDisplayMetrics().density;
+            android.widget.TextView tv = new android.widget.TextView(this);
+            tv.setText("■ 停止回放");
+            tv.setTextColor(0xFFFFFFFF);
+            tv.setTextSize(11f);
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+            bg.setColor(0xCC8B0000);
+            bg.setCornerRadius(12 * d);
+            tv.setBackground(bg);
+            tv.setPadding((int) (8 * d), (int) (3 * d), (int) (8 * d), (int) (3 * d));
+            tv.setOnClickListener(v -> {
+                if (onClick != null) onClick.run();
+            });
+            tv.measure(android.view.View.MeasureSpec.makeMeasureSpec(0, android.view.View.MeasureSpec.UNSPECIFIED),
+                    android.view.View.MeasureSpec.makeMeasureSpec(0, android.view.View.MeasureSpec.UNSPECIFIED));
+            final int bw = tv.getMeasuredWidth(), bh = tv.getMeasuredHeight();
+            android.graphics.Point sz = new android.graphics.Point();
+            wm.getDefaultDisplay().getRealSize(sz);
+            final int W = sz.x, H = sz.y;
+            final int guard = stopBubbleTopGuardPx();
+            final android.view.WindowManager.LayoutParams lp = new android.view.WindowManager.LayoutParams(
+                    android.view.WindowManager.LayoutParams.WRAP_CONTENT,
+                    android.view.WindowManager.LayoutParams.WRAP_CONTENT,
+                    android.view.WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                    android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                            | android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                    android.graphics.PixelFormat.TRANSLUCENT);
+            lp.gravity = android.view.Gravity.TOP | android.view.Gravity.START;
+            lp.x = Math.max(0, (W - bw) / 2); // 默认屏幕顶部中间
+            lp.y = guard;                      // 避开状态栏触摸热区（和悬浮球一样留 guard）
+            if (android.os.Build.VERSION.SDK_INT >= 28) {
+                lp.layoutInDisplayCutoutMode =
+                        android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 30) lp.setFitInsetsTypes(0);
+            // 可以按住拖动（松手不动 = 点击停止）
+            tv.setOnTouchListener(new android.view.View.OnTouchListener() {
+                float downX, downY;
+                int startX, startY;
+                boolean moved;
+                @Override public boolean onTouch(android.view.View view, android.view.MotionEvent e) {
+                    switch (e.getActionMasked()) {
+                        case android.view.MotionEvent.ACTION_DOWN:
+                            downX = e.getRawX(); downY = e.getRawY();
+                            startX = lp.x; startY = lp.y; moved = false;
+                            return true;
+                        case android.view.MotionEvent.ACTION_MOVE: {
+                            float dx = e.getRawX() - downX, dy = e.getRawY() - downY;
+                            if (!moved && (Math.abs(dx) > 6 * d || Math.abs(dy) > 6 * d)) moved = true;
+                            if (moved) {
+                                lp.x = Math.max(0, Math.min(startX + (int) dx, W - bw));
+                                lp.y = Math.max(guard, Math.min(startY + (int) dy, H - bh));
+                                try { wm.updateViewLayout(view, lp); } catch (Throwable ignored) {}
+                            }
+                            return true;
+                        }
+                        case android.view.MotionEvent.ACTION_UP:
+                            if (!moved) view.performClick();
+                            return true;
+                        case android.view.MotionEvent.ACTION_CANCEL:
+                            return true;
+                    }
+                    return false;
+                }
+            });
+            wm.addView(tv, lp);
+            macroStopView = tv;
+        } catch (Throwable ignored) {}
+    }
+
+    /** 「停止回放」气泡的顶部安全高度：避开状态栏触摸热区（和悬浮球的 topGuard 一样）。 */
+    private int stopBubbleTopGuardPx() {
+        float d = getResources().getDisplayMetrics().density;
+        int id = getResources().getIdentifier("status_bar_height", "dimen", "android");
+        int sb = id > 0 ? getResources().getDimensionPixelSize(id) : 0;
+        return Math.max(sb + (int) (8 * d), (int) (70 * d));
+    }
+
+    /** 在「停止回放」气泡上派一个点按手势：新 gesture 会把正在回放的旧手势取消掉（系统规定）。 */
+    public boolean cancelMacroGestureByBubbleTap() {
+        try {
+            if (macroStopView == null) return false;
+            int[] loc = new int[2];
+            macroStopView.getLocationOnScreen(loc);
+            float cx = loc[0] + macroStopView.getWidth() / 2f;
+            float cy = loc[1] + macroStopView.getHeight() / 2f;
+            android.graphics.Path p = new android.graphics.Path();
+            p.moveTo(cx, cy);
+            android.accessibilityservice.GestureDescription gd =
+                    new android.accessibilityservice.GestureDescription.Builder()
+                            .addStroke(new android.accessibilityservice.GestureDescription.StrokeDescription(p, 0, 20))
+                            .build();
+            return dispatchGesture(gd, null, null);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    // ---------------- #24 回放时的触点圆点浮层（全屏、不可触摸，只负责画） ----------------
+
+    private MacroTouchView macroTouchView;
+
+    public void showMacroTouch() {
+        if (macroTouchView != null) return;
+        try {
+            android.view.WindowManager wm = (android.view.WindowManager) getSystemService(WINDOW_SERVICE);
+            if (wm == null) return;
+            MacroTouchView v = new MacroTouchView(this);
+            android.view.WindowManager.LayoutParams lp = new android.view.WindowManager.LayoutParams(
+                    android.view.WindowManager.LayoutParams.MATCH_PARENT,
+                    android.view.WindowManager.LayoutParams.MATCH_PARENT,
+                    android.view.WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                    android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                            | android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                            | android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                            | android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                    android.graphics.PixelFormat.TRANSLUCENT);
+            lp.gravity = android.view.Gravity.TOP | android.view.Gravity.START;
+            if (android.os.Build.VERSION.SDK_INT >= 28) {
+                lp.layoutInDisplayCutoutMode =
+                        android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 30) lp.setFitInsetsTypes(0);
+            wm.addView(v, lp);
+            macroTouchView = v;
+        } catch (Throwable ignored) {}
+    }
+
+    public void setMacroTouchMacro(org.json.JSONObject m, long startUptime) {
+        try { if (macroTouchView != null) macroTouchView.setMacro(m, startUptime); } catch (Throwable ignored) {}
+    }
+
+    public void clearMacroTouch() {
+        try { if (macroTouchView != null) macroTouchView.clear(); } catch (Throwable ignored) {}
+    }
+
+    public void hideMacroTouch() {
+        try {
+            if (macroTouchView != null) {
+                android.view.WindowManager wm = (android.view.WindowManager) getSystemService(WINDOW_SERVICE);
+                if (wm != null) wm.removeViewImmediate(macroTouchView);
+            }
+        } catch (Throwable ignored) {}
+        macroTouchView = null;
+    }
+
+    public void hideMacroStopBubble() {
+        try {
+            if (macroStopView != null) {
+                android.view.WindowManager wm = (android.view.WindowManager) getSystemService(WINDOW_SERVICE);
+                if (wm != null) wm.removeView(macroStopView);
+            }
+        } catch (Throwable ignored) {}
+        macroStopView = null;
     }
 
     /**

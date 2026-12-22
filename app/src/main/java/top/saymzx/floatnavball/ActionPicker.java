@@ -112,6 +112,8 @@ public final class ActionPicker {
                         pickLaunchApp(ctx, currentBinding, callback, ActionRegistry.A_SPLIT_APP);
                     } else if (ActionRegistry.A_VOLUME.equals(r.id)) {
                         pickVolume(ctx, currentBinding, callback);
+                    } else if (ActionRegistry.A_MACRO.equals(r.id)) {
+                        pickMacroMode(ctx, callback);
                     } else {
                         callback.onPicked(r.id);
                     }
@@ -136,6 +138,52 @@ public final class ActionPicker {
             if (w != null) w.setBackgroundDrawableResource(R.drawable.dialog_round_bg);
         });
         return dialog;
+    }
+
+    /** #24：选「回放操作」→ 先选 单独运行（一条宏）还是 组合运行（一个组）。 */
+    private static void pickMacroMode(final Activity ctx, final OnPicked callback) {
+        final String[] opts = {ctx.getString(R.string.macro_run_single), ctx.getString(R.string.macro_run_group)};
+        new AlertDialog.Builder(ctx)
+                .setTitle(R.string.act_macro)
+                .setItems(opts, (d, w) -> {
+                    if (w == 0) pickMacro(ctx, callback);
+                    else pickGroup(ctx, callback);
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    private static void pickGroup(final Activity ctx, final OnPicked callback) {
+        final List<org.json.JSONObject> groups = MacroStore.listGroups(ctx);
+        if (groups.isEmpty()) {
+            Toast.makeText(ctx, R.string.macro_group_none, Toast.LENGTH_LONG).show();
+            return;
+        }
+        final String[] labels = new String[groups.size()];
+        for (int i = 0; i < groups.size(); i++) labels[i] = MacroStore.name(groups.get(i));
+        new AlertDialog.Builder(ctx)
+                .setTitle(R.string.macro_run_group)
+                .setItems(labels, (d, w) -> callback.onPicked(ActionRegistry.makeBinding(
+                        ActionRegistry.A_MACRO, "g:" + groups.get(w).optString("id"))))
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    /** #24 操作录制：选一条宏来绑。 */
+    private static void pickMacro(final Activity ctx, final OnPicked callback) {
+        final List<org.json.JSONObject> macros = MacroStore.list(ctx);
+        if (macros.isEmpty()) {
+            Toast.makeText(ctx, R.string.macro_none, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final String[] labels = new String[macros.size()];
+        for (int i = 0; i < macros.size(); i++) labels[i] = MacroStore.name(macros.get(i));
+        new AlertDialog.Builder(ctx)
+                .setTitle(R.string.act_macro)
+                .setItems(labels, (d, w) -> callback.onPicked(ActionRegistry.makeBinding(
+                        ActionRegistry.A_MACRO, macros.get(w).optString("id"))))
+                .setNegativeButton(R.string.cancel, null)
+                .show();
     }
 
     private static void pickLaunchApp(final Activity ctx, String currentBinding, final OnPicked callback,

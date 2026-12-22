@@ -334,5 +334,86 @@
     <string name="panel_display_single">单列</string>
     <string name="panel_display_dual">双列</string>
     <string name="panel_display_hint">双列时一行显示两个应用，短面板也能放更多</string>
-+    <string name="panel_scale_label">面板整体大小</string>
+    <string name="panel_scale_label">面板整体大小</string>
+
+    <!-- #24 操作录制 -->
+    <string name="act_macro">回放操作</string>
+    <string name="act_macro_record">录制操作</string>
+    <string name="macro_title">操作录制</string>
+    <string name="macro_lab_desc">Shizuku 读触摸屏边操作边录，一键回放（可循环）</string>
+    <string name="macro_hint">用 Shizuku 读触摸屏：开始录制后正常操作即可，点悬浮球结束录制。回放用无障碍手势，回放中点「停止回放」可停。</string>
+    <string name="macro_record">去录制</string>
+    <string name="macro_recording_hint">录制中… 点「■ 结束录制」或悬浮球结束录制</string>
+    <string name="macro_ctl_hint">已弹出录制悬浮窗：切到要录的 app 后点「● 开始录制」，录完点「■ 结束录制」</string>
+    <string name="macro_need_shizuku">需要 Shizuku 才能录制（先激活并授权本应用）</string>
+    <string name="macro_no_touch_device">没找到触摸屏输入设备</string>
+    <string name="macro_empty">没录到触摸，未保存</string>
+    <string name="macro_saved">已保存宏：%1$d 个触点，%2$d 秒</string>
+    <string name="macro_record_fail">录制失败：%1$s</string>
+    <string name="macro_none">还没有宏，先点「开始录制」</string>
+    <string name="macro_not_found">宏不存在（可能被删了）</string>
+    <string name="macro_need_a11y">回放需要无障碍服务</string>
+    <string name="macro_stopped">已停止回放</string>
+    <string name="macro_play">回放</string>
+    <string name="macro_delete">删除</string>
+    <string name="macro_settings">设置</string>
+    <string name="macro_play_count">回放次数（0 = 无限循环）</string>
+    <string name="macro_interval_ms">循环间隔（毫秒）</string>
+    <string name="macro_ok">确定</string>
+    <string name="macro_cancel">取消</string>
+    <string name="macro_row_info">%1$d 个触点 · %2$d 秒 · 回放 %3$s · 间隔 %4$d ms</string>
+    <string name="macro_row_infinite">无限</string>
+    <string name="macro_row_once">1 次</string>
+    <string name="macro_confirm_delete">删除「%1$s」？</string>
+    <string name="macro_rename">重命名</string>
+
+    <!-- #24 组合（宏 / 系统动作 有序步骤） -->
+    <string name="macro_group_title">组合</string>
+    <string name="macro_group_hint">把几条宏和系统动作按顺序串起来：每步可调顺序、间隔；组可循环。</string>
+    <string name="macro_group_new">新建组合</string>
+    <string name="macro_group_none">还没有组合，先点「新建组合」</string>
+    <string name="macro_group_empty">还没有步骤，点下面按钮添加</string>
+    <string name="macro_group_suffix">（组合）</string>
+    <string name="macro_run_single">单独运行</string>
+    <string name="macro_run_group">组合运行</string>
+    <string name="macro_group_step_macro">宏：%1$s</string>
+    <string name="macro_group_step_action">动作：%1$s</string>
+    <string name="macro_group_gap_hint">间隔ms</string>
+    <string name="macro_group_save">保存</string>
+    <string name="macro_group_add_macro">＋ 添加宏</string>
+    <string name="macro_group_add_action">＋ 添加系统动作</string>
+    <string name="macro_group_name_hint">组合名</string>
+    <string name="macro_group_steps_title">步骤（从上到下执行）</string>
+    <string name="macro_group_info">%1$d 步 · 回放 %2$s · 间隔 %3$d ms</string>
+    <string name="macro_group_deleted_macro">宏已删除</string>
+    <string name="macro_edit">编辑</string>
+
+    <!-- 宏导入导出 -->
+    <string name="macro_export">导出</string>
+    <string name="macro_import">导入</string>
+    <string name="macro_export_title">选择要导出的宏</string>
+    <string name="macro_export_ok">导出</string>
+    <string name="macro_export_none">没选宏</string>
+    <string name="macro_export_done">已导出</string>
+    <string name="macro_export_fail">导出失败：%1$s</string>
+    <string name="macro_import_pick">选择宏文件</string>
+    <string name="macro_import_empty">文件里没有可导入的宏</string>
+    <string name="macro_import_confirm">导入 %1$d 条宏？</string>
+    <string name="macro_import_done">已导入 %1$d 条宏</string>
+    <string name="macro_import_fail">导入失败：%1$s</string>
+    <string name="macro_import_confirm2">导入 %1$d 条宏、%2$d 个组合？</string>
+    <string name="macro_import_done2">已导入 %1$d 条宏、%2$d 个组合</string>
+    <string name="macro_group_export_done">已导出</string>
+    <string name="macro_group_export_fail">导出失败：%1$s</string>
+
+    <!-- 操作录制页美化（方案B） -->
+    <string name="macro_help_link">ⓘ 使用说明</string>
+    <string name="macro_help_title">使用说明</string>
+    <string name="macro_help_text">1. 点「去录制」会弹出录制控制悬浮窗。\n2. 切到要录的 app，点悬浮窗「● 开始录制」→ 正常操作 → 点「■ 结束录制」。\n3. 点宏的「▶ 回放」即可回放；也可在动作库把「回放操作」绑到手势/菜单。\n4. 「组合」可以把多条宏和系统动作按顺序串起来。\n5. 回放时屏幕上的红点是触点位置；回放中点顶部「■ 停止回放」可停。</string>
+    <string name="macro_selected_count">已选 %1$d 项</string>
+    <string name="macro_select_all">全选</string>
+    <string name="macro_batch_delete_confirm">删除选中的 %1$d 条宏？</string>
+    <string name="macro_group_batch_delete_confirm">删除选中的 %1$d 个组合？</string>
+    <string name="macro_empty_title">还没有宏</string>
+    <string name="macro_empty_desc">点「去录制」会弹出录制悬浮窗：\n「● 开始录制」→ 操作 →「■ 结束录制」</string>
 </resources>
