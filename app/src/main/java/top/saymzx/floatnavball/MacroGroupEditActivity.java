@@ -74,6 +74,11 @@ public class MacroGroupEditActivity extends AppCompatActivity {
             }
         }
         loopBtn.setOnClickListener(v -> openLoopDialog());
+        // 这一行（回放次数 · 间隔）点了可以改，加个铅笔图标提示可点
+        android.widget.ImageView loopEdit = findViewById(R.id.btnLoopEdit);
+        loopEdit.setImageDrawable(androidx.core.content.ContextCompat.getDrawable(this, IconSet.resolve(this, "edit")));
+        loopEdit.setColorFilter(0xFF676D77);
+        loopEdit.setOnClickListener(v -> openLoopDialog());
         findViewById(R.id.btnAddStep).setOnClickListener(v -> showAddStepSheet());
         findViewById(R.id.btnRunLog).setOnClickListener(v -> showRunLog());
         render();

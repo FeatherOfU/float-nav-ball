@@ -48,6 +48,14 @@
                     android:textColor="@color/text_secondary"
                     android:textSize="12sp"
                     android:paddingStart="8dp" />
+
+                <ImageView
+                    android:id="@+id/btnLoopEdit"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
+                    android:layout_marginStart="2dp"
+                    android:padding="4dp"
+                    android:contentDescription="@string/macro_group_loop_title" />
             </LinearLayout>
 
             <LinearLayout
