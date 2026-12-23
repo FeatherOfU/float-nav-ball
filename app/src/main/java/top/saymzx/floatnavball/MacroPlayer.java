@@ -33,11 +33,31 @@ public final class MacroPlayer {
     private static JSONObject macro;        // 单宏模式下要放的宏
     private static JSONObject group;        // 组合模式下非 null
     private static JSONArray groupSteps;
-    private static int stepIdx;
     private static boolean infinite;
     private static int remaining;
     private static long interval;
     private static int sw, sh;
+
+    // ---------------- #47 运行反馈：运行日志 ----------------
+    private static final int LOG_MAX_ENTRIES = 400;
+    private static final String LOG_PREFS = "macro_run_log";
+
+    private static final class LogEntry {
+        int depth;
+        String text;
+        long startMs;
+        long ms;
+        String status = "ok";   // ok / skip / fail / mark
+        String note;
+    }
+
+    private static final ArrayList<LogEntry> LOG = new ArrayList<>();
+    private static long logStartAt;
+    private static boolean logTruncated;
+    private static String logGroupId;
+    private static String logResult = "done";   // done / stopped / aborted
+    private static int logPass;
+    private static boolean logSaved;
 
     private MacroPlayer() {}
 
@@ -75,6 +95,15 @@ public final class MacroPlayer {
             sw = pt.x; sh = pt.y;
         } catch (Throwable ignored) {}
         playing = true;
+        // #47 重置本次运行日志
+        LOG.clear();
+        logStartAt = SystemClock.uptimeMillis();
+        logTruncated = false;
+        logSaved = false;
+        logResult = "done";
+        logPass = 0;
+        logGroupId = group != null ? group.optString("id", "") : null;
+        if (logGroupId != null && logGroupId.isEmpty()) logGroupId = null;
         try {
             Intent i = new Intent(app, FloatBallService.class);
             i.setAction(FloatBallService.ACTION_MACRO_HIDE);
@@ -117,6 +146,8 @@ public final class MacroPlayer {
     public static void stop(Context ctx) {
         if (!playing) return;
         playing = false;
+        logResult = "stopped";
+        saveRunLog();
         H.removeCallbacksAndMessages(null);
         final Context c = ctx != null ? ctx : appCtx;
         // 光把 playing 置 false 停不掉已经派发出去的那一手手势（它会按自己的时长放完）。
@@ -227,63 +258,375 @@ public final class MacroPlayer {
     private static void playPass() {
         if (!playing) return;
         if (group == null) {
-            playMacroOnce(macro, MacroPlayer::passDone);
+            playMacroOnce(macro, ok -> passDone());
         } else {
-            stepIdx = 0;
-            runNextStep();
+            logPass++;
+            logMark(appCtx.getString(R.string.macro_log_round, logPass));
+            java.util.HashSet<String> stack = new java.util.HashSet<>();
+            stack.add(group.optString("id"));
+            runSteps(groupSteps, 0, stack, MacroPlayer::passDone);
         }
     }
 
-    /** 组合：跑下一步。宏步骤走 dispatchGesture；系统动作步骤走 ActionRegistry。 */
-    private static void runNextStep() {
+    /**
+     * 串行跑组合的步骤。步骤类型：
+     * - macro（缺省）：无障碍手势回放一条宏
+     * - action：走 ActionRegistry.run（含带参数动作）
+     * - group（#42）：嵌套执行另一个组合，用 stack 防环、限深 8 层
+     * 每步跑完等 gap 再进入下一步，所有步骤跑完调 onDone。
+     */
+    private static void runSteps(final JSONArray steps, final int idx,
+                                 final java.util.HashSet<String> stack, final Runnable onDone) {
+        runSteps(steps, idx, stack, onDone, 0, "", 0, 0);
+    }
+
+    /**
+     * 串行跑组合的步骤，并在顶部气泡显示「第 N/M 步 · 步骤名」（嵌套时带路径），
+     * 同时把每一步写进运行日志（耗时 / 成功 / 跳过 / 失败）。
+     * depth / prefix / rootIdx / rootTotal 只用于反馈，嵌套时仍显示最外层第几步。
+     */
+    private static void runSteps(final JSONArray steps, final int idx,
+                                 final java.util.HashSet<String> stack, final Runnable onDone,
+                                 final int depth, final String prefix,
+                                 int rootIdx, int rootTotal) {
         if (!playing) return;
-        if (groupSteps == null || stepIdx >= groupSteps.length()) { passDone(); return; }
-        JSONObject st = groupSteps.optJSONObject(stepIdx++);
-        if (st == null) { H.postDelayed(MacroPlayer::runNextStep, 0); return; }
-        final long gap = Math.max(0, st.optLong("gap", 0));
+        if (steps == null || idx >= steps.length()) {
+            if (onDone != null) onDone.run();
+            return;
+        }
+        JSONObject st = steps.optJSONObject(idx);
+        if (st == null) {
+            H.postDelayed(() -> runSteps(steps, idx + 1, stack, onDone, depth, prefix, rootIdx, rootTotal), 0);
+            return;
+        }
+        final int fRootIdx = depth == 0 ? idx : rootIdx;
+        final int fRootTotal = depth == 0 ? steps.length() : rootTotal;
+        final String label = MacroFormat.stepLabel(appCtx, st);
+        final String childPrefix = prefix.isEmpty() ? label : prefix + " › " + label;
+        if (svc != null) {
+            try {
+                svc.setMacroProgress(appCtx.getString(R.string.macro_progress,
+                        fRootIdx + 1, Math.max(1, fRootTotal), childPrefix));
+            } catch (Throwable ignored) {}
+        }
+
+        final long gap = stepGap(st);
+        final Runnable next = () -> H.postDelayed(
+                () -> runSteps(steps, idx + 1, stack, onDone, depth, prefix, fRootIdx, fRootTotal), gap);
+        final LogEntry ent = logAdd(depth, label);
         String type = st.optString("type", "macro");
-        if ("action".equals(type)) {
+        if ("repeat".equals(type)) {
+            final int times = Math.max(0, st.optInt("times", 1));
+            JSONArray sub = st.optJSONArray("steps");
+            if (sub == null || sub.length() == 0) {
+                logEnd(ent, "skip", appCtx.getString(R.string.macro_log_no_children));
+                next.run();
+                return;
+            }
+            runRepeat(sub, stack, times, 0, () -> {
+                logEnd(ent, "ok", null);
+                next.run();
+            }, depth + 1, childPrefix, fRootIdx, fRootTotal);
+        } else if ("action".equals(type)) {
+            boolean ok = true;
             try {
                 ActionRegistry.run(appCtx, st.optString("binding", ""),
                         ga -> { if (svc != null) svc.performNav(ga); });
-            } catch (Throwable ignored) {}
-            H.postDelayed(MacroPlayer::runNextStep, gap);
+            } catch (Throwable t) { ok = false; }
+            if (ok) {
+                logEnd(ent, "ok", null);
+                next.run();
+            } else {
+                stepFailed(ent, appCtx.getString(R.string.macro_log_action_fail), next);
+            }
+        } else if ("group".equals(type)) {
+            String gid = st.optString("group", "");
+            JSONObject g = MacroStore.getGroup(appCtx, gid);
+            if (g == null) {
+                logEnd(ent, "skip", appCtx.getString(R.string.macro_log_group_missing));
+                next.run();
+                return;
+            }
+            if (stack.contains(gid) || stack.size() >= 8) {
+                logEnd(ent, "skip", appCtx.getString(stack.contains(gid)
+                        ? R.string.macro_log_cycle : R.string.macro_log_too_deep));
+                next.run();
+                return;
+            }
+            java.util.HashSet<String> subStack = new java.util.HashSet<>(stack);
+            subStack.add(gid);
+            runSteps(g.optJSONArray("steps"), 0, subStack, () -> {
+                logEnd(ent, "ok", null);
+                next.run();
+            }, depth + 1, childPrefix, fRootIdx, fRootTotal);
+        } else if ("cond".equals(type)) {
+            // #44：条件分支，只走满足线或不满足线，跑完自然汇合继续主线
+            boolean ok = evalCondition(st.optJSONObject("cond"));
+            JSONArray branch = st.optJSONArray(ok ? "then" : "else");
+            if (ent != null) {
+                ent.note = appCtx.getString(R.string.macro_log_cond_branch,
+                        appCtx.getString(ok ? R.string.macro_group_then : R.string.macro_group_else),
+                        branch == null ? 0 : branch.length());
+            }
+            runSteps(branch, 0, stack, () -> {
+                logEnd(ent, "ok", null);
+                next.run();
+            }, depth + 1, childPrefix, fRootIdx, fRootTotal);
         } else {
             JSONObject m = MacroStore.get(appCtx, st.optString("macro", ""));
-            if (m == null) { H.postDelayed(MacroPlayer::runNextStep, gap); return; } // 宏被删了就跳过
-            playMacroOnce(m, () -> H.postDelayed(MacroPlayer::runNextStep, gap));
+            if (m == null) {
+                logEnd(ent, "skip", appCtx.getString(R.string.macro_log_macro_missing));
+                next.run();
+                return;
+            }
+            playMacroOnce(m, ok -> {
+                if (!playing) return;
+                if (ok) {
+                    logEnd(ent, "ok", null);
+                    next.run();
+                } else {
+                    stepFailed(ent, appCtx.getString(R.string.macro_log_macro_fail), next);
+                }
+            });
         }
     }
 
+    // ---------------- #47 运行日志：记录 / 保存 / 读取 ----------------
+
+    private static LogEntry logAdd(int depth, String text) {
+        if (LOG.size() >= LOG_MAX_ENTRIES) { logTruncated = true; return null; }
+        LogEntry e = new LogEntry();
+        e.depth = depth;
+        e.text = text;
+        e.startMs = SystemClock.uptimeMillis();
+        LOG.add(e);
+        return e;
+    }
+
+    private static void logEnd(LogEntry e, String status, String note) {
+        if (e == null) return;
+        e.ms = Math.max(0, SystemClock.uptimeMillis() - e.startMs);
+        e.status = status;
+        if (note != null) e.note = note;
+    }
+
+    /** 轮次分隔行（不计耗时）。 */
+    private static void logMark(String text) {
+        if (LOG.size() >= LOG_MAX_ENTRIES) { logTruncated = true; return; }
+        LogEntry e = new LogEntry();
+        e.text = text;
+        e.status = "mark";
+        LOG.add(e);
+    }
+
+    /** 步骤失败：按组合的「步骤失败时」设置跳过还是中止整次回放，并写日志。 */
+    private static void stepFailed(LogEntry ent, String note, Runnable next) {
+        logEnd(ent, "fail", note);
+        boolean abort = group != null && "abort".equals(group.optString("failMode", "skip"));
+        if (abort) {
+            logResult = "aborted";
+            try {
+                Toast.makeText(appCtx, R.string.macro_log_aborted_toast, Toast.LENGTH_SHORT).show();
+            } catch (Throwable ignored) {}
+            finishAll();
+        } else {
+            next.run();
+        }
+    }
+
+    private static void saveRunLog() {
+        if (logSaved || logGroupId == null || appCtx == null) return;
+        logSaved = true;
+        try {
+            JSONArray arr = new JSONArray();
+            for (LogEntry e : LOG) {
+                JSONObject o = new JSONObject();
+                o.put("d", e.depth);
+                o.put("t", e.text);
+                o.put("s", e.status);
+                o.put("ms", e.ms);
+                if (e.note != null && !e.note.isEmpty()) o.put("note", e.note);
+                arr.put(o);
+            }
+            JSONObject o = new JSONObject();
+            o.put("at", System.currentTimeMillis());
+            o.put("dur", Math.max(0, SystemClock.uptimeMillis() - logStartAt));
+            o.put("result", logResult);
+            o.put("passes", Math.max(1, logPass));
+            o.put("truncated", logTruncated);
+            o.put("steps", arr);
+            appCtx.getApplicationContext()
+                    .getSharedPreferences(LOG_PREFS, Context.MODE_PRIVATE)
+                    .edit().putString("g_" + logGroupId, o.toString()).apply();
+        } catch (Throwable ignored) {}
+    }
+
+    /** 某个组合最近一次回放的日志；从没跑过 / 被清掉返回 null。 */
+    public static JSONObject getLastRunLog(Context ctx, String groupId) {
+        if (ctx == null || groupId == null) return null;
+        try {
+            String s = ctx.getApplicationContext()
+                    .getSharedPreferences(LOG_PREFS, Context.MODE_PRIVATE)
+                    .getString("g_" + groupId, null);
+            if (s == null) return null;
+            return new JSONObject(s);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** #44：条件求值（前台应用 / 屏幕方向 / 时间段 / 充电 / 电量 / Wi-Fi）。 */
+    private static boolean evalCondition(JSONObject c) {
+        if (c == null) return true; // 未设置条件的旧/空分支节点默认走满足线
+        String kind = c.optString("kind", "foreground");
+        if ("orientation".equals(kind)) {
+            int ori = appCtx.getResources().getConfiguration().orientation;
+            boolean wantLand = "landscape".equals(c.optString("value", "landscape"));
+            return ori == android.content.res.Configuration.ORIENTATION_LANDSCAPE == wantLand;
+        }
+        if ("time".equals(kind)) {
+            int from = parseClock(c.optString("from", "00:00"));
+            int to = parseClock(c.optString("to", "23:59"));
+            if (from < 0 || to < 0) return true; // 格式不对不当真，别把流程卡死
+            java.util.Calendar cal = java.util.Calendar.getInstance();
+            int now = cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE);
+            if (from <= to) return now >= from && now <= to; // 含结束分钟
+            return now >= from || now <= to; // 跨零点，如 22:00 ~ 06:00
+        }
+        if ("charging".equals(kind)) {
+            boolean want = c.optBoolean("value", true);
+            int st = batteryStatus();
+            if (st < 0) return true;
+            boolean charging = st == android.os.BatteryManager.BATTERY_STATUS_CHARGING
+                    || st == android.os.BatteryManager.BATTERY_STATUS_FULL;
+            return charging == want;
+        }
+        if ("battery".equals(kind)) {
+            int lv = batteryLevel();
+            if (lv < 0) return true;
+            int v = c.optInt("value", 20);
+            boolean lt = "lt".equals(c.optString("cmp", "lt"));
+            return lt ? lv < v : lv > v;
+        }
+        if ("wifi".equals(kind)) {
+            return isWifiConnected() == c.optBoolean("value", true);
+        }
+        String pkg = c.optString("pkg", "");
+        if (pkg.isEmpty()) return true;
+        return svc != null && pkg.equals(svc.currentForegroundPackage());
+    }
+
+    /** "HH:mm" → 当天分钟数；格式不对返回 -1。 */
+    private static int parseClock(String s) {
+        try {
+            String[] p = s.trim().split(":");
+            if (p.length != 2) return -1;
+            int h = Integer.parseInt(p[0].trim()), m = Integer.parseInt(p[1].trim());
+            if (h < 0 || h > 23 || m < 0 || m > 59) return -1;
+            return h * 60 + m;
+        } catch (Throwable t) { return -1; }
+    }
+
+    private static int batteryLevel() {
+        try {
+            android.os.BatteryManager bm = (android.os.BatteryManager)
+                    appCtx.getSystemService(Context.BATTERY_SERVICE);
+            if (bm == null) return -1;
+            int lv = bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY);
+            return (lv >= 0 && lv <= 100) ? lv : -1;
+        } catch (Throwable t) { return -1; }
+    }
+
+    private static int batteryStatus() {
+        try {
+            Intent i = appCtx.registerReceiver(null,
+                    new android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+            if (i == null) return -1;
+            return i.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1);
+        } catch (Throwable t) { return -1; }
+    }
+
+    private static boolean isWifiConnected() {
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager)
+                    appCtx.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return false;
+            android.net.Network n = cm.getActiveNetwork();
+            android.net.NetworkCapabilities caps = cm.getNetworkCapabilities(n);
+            return caps != null && caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI);
+        } catch (Throwable t) { return false; }
+    }
+
+    /** #46：重复执行一段子步骤 times 次（times=0 无限直到停止）。 */
+    private static void runRepeat(final JSONArray sub, final java.util.HashSet<String> stack,
+                                  final int times, final int done, final Runnable onDone,
+                                  final int depth, final String prefix,
+                                  final int rootIdx, final int rootTotal) {
+        if (!playing) return;
+        if (times > 0 && done >= times) { if (onDone != null) onDone.run(); return; }
+        runSteps(sub, 0, stack, () -> {
+            if (!playing) return;
+            if (times == 0 || done + 1 < times) {
+                // 每轮让出一次主线程，避免空子步骤把主线程塞死
+                H.post(() -> runRepeat(sub, stack, times, done + 1, onDone, depth, prefix, rootIdx, rootTotal));
+            } else if (onDone != null) {
+                onDone.run();
+            }
+        }, depth, prefix, rootIdx, rootTotal);
+    }
+
+    /** 兼容旧的数字间隔，并支持 #46 的「min~max」随机范围。 */
+    private static long stepGap(JSONObject st) {
+        String raw = st.optString("gap", "0");
+        int t = raw.indexOf('~');
+        if (t > 0) {
+            try {
+                long a = Long.parseLong(raw.substring(0, t).trim());
+                long b = Long.parseLong(raw.substring(t + 1).trim());
+                if (a < 0) a = 0;
+                if (b < 0) b = 0;
+                if (b < a) { long x = a; a = b; b = x; }
+                return a + (long) (Math.random() * (b - a + 1));
+            } catch (Throwable ignored) {}
+        }
+        try { return Math.max(0, Long.parseLong(raw.trim())); } catch (Throwable ignored) { return 0; }
+    }
+
+    /** 单条宏放完的回调：ok = 正常派发并完成（false = 派发失败 / 构建失败）。 */
+    private interface PlayDone { void done(boolean ok); }
+
     /** 放一条宏（单次，不分循环）；放完调 onDone。 */
-    private static void playMacroOnce(final JSONObject m, final Runnable onDone) {
+    private static void playMacroOnce(final JSONObject m, final PlayDone onDone) {
         if (!playing) return;
         try {
             final List<Chunk> chunks = buildChunks(m);
-            if (chunks.isEmpty()) { if (onDone != null) onDone.run(); return; }
+            if (chunks.isEmpty()) { if (onDone != null) onDone.done(true); return; }
             // 回放时触点圆点：以这一轮开始时刻为 t0，按宏的时间轴插值当前位置
             if (svc != null) svc.setMacroTouchMacro(m, SystemClock.uptimeMillis());
             dispatchChunk(chunks, 0, onDone);
         } catch (Throwable t) {
-            if (onDone != null) onDone.run();
+            if (onDone != null) onDone.done(false);
         }
     }
 
-    private static void dispatchChunk(final List<Chunk> chunks, final int idx, final Runnable onDone) {
+    private static void dispatchChunk(final List<Chunk> chunks, final int idx, final PlayDone onDone) {
         if (!playing) return;
-        if (idx >= chunks.size()) { if (onDone != null) onDone.run(); return; }
+        if (idx >= chunks.size()) { if (onDone != null) onDone.done(true); return; }
         final Chunk c = chunks.get(idx);
         boolean ok = svc.dispatchGesture(c.gd, new AccessibilityService.GestureResultCallback() {
             @Override public void onCompleted(GestureDescription g) { nextChunk(chunks, idx, onDone); }
             @Override public void onCancelled(GestureDescription g) {
                 // stop() 里为了取消旧手势会再派一个点按，这时 playing 已经是 false，别提前把气泡收了
-                if (playing) finishAll();
+                if (playing) {
+                    logResult = "aborted";
+                    finishAll();
+                }
             }
         }, H);
-        if (!ok) { if (onDone != null) onDone.run(); }
+        if (!ok) { if (onDone != null) onDone.done(false); }
     }
 
-    private static void nextChunk(final List<Chunk> chunks, final int idx, final Runnable onDone) {
+    private static void nextChunk(final List<Chunk> chunks, final int idx, final PlayDone onDone) {
         if (!playing) return;
         if (idx + 1 < chunks.size()) {
             long gap = chunks.get(idx + 1).startMs - chunks.get(idx).endMs;
@@ -291,7 +634,7 @@ public final class MacroPlayer {
             H.postDelayed(() -> dispatchChunk(chunks, idx + 1, onDone), gap);
         } else {
             if (svc != null) svc.clearMacroTouch();
-            if (onDone != null) onDone.run();
+            if (onDone != null) onDone.done(true);
         }
     }
 
@@ -309,6 +652,7 @@ public final class MacroPlayer {
 
     private static void finishAll() {
         playing = false;
+        saveRunLog();
         try { if (svc != null) svc.hideMacroStopBubble(); } catch (Throwable ignored) {}
         try { if (svc != null) svc.hideMacroTouch(); } catch (Throwable ignored) {}
         try {

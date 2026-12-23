@@ -5,6 +5,8 @@ import android.content.Context;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -12,36 +14,72 @@ import java.util.List;
 
 /**
  * #24 宏 / 组合 的导入导出数据组装：
- * - 导出组合时把它步骤里引用到的宏一起带上（macros + groups 同一文件）
- * - 导入时宏 id 冲突 → 新 id，并改组合里对应的引用；组合 id 冲突 → 新 id + 名字加（导入）
+ * - 导出组合时把它步骤里引用到的宏、组合（含重复段/条件分支内的递归引用）一起带上
+ * - 导入时宏/组合 id 冲突 → 新 id，并递归改所有步骤里的引用
  */
 public final class MacroTransfer {
 
     private MacroTransfer() {}
 
-    /** 组装导出 JSON：选中的宏 + 选中的组合（含它们引用的宏）。 */
+    /** 收集一个步骤块里所有子步骤数组（steps / then / else）。 */
+    private static void collectSubArrays(JSONObject st, ArrayList<JSONArray> out) {
+        if (st == null) return;
+        String[] keys = {"steps", "then", "else"};
+        for (String k : keys) {
+            JSONArray a = st.optJSONArray(k);
+            if (a != null) out.add(a);
+        }
+    }
+
+    /** 组装导出 JSON：选中的宏 + 选中的组合（含它们递归引用到的宏和组合）。 */
     public static String buildExport(Context ctx, List<JSONObject> macros, List<JSONObject> groups) {
         try {
             JSONArray marr = new JSONArray();
-            HashSet<String> seen = new HashSet<>();
+            HashSet<String> seenMacros = new HashSet<>();
+            ArrayList<JSONObject> allGroups = new ArrayList<>();
+            HashSet<String> seenGroups = new HashSet<>();
+            ArrayDeque<JSONObject> queue = new ArrayDeque<>();
+            if (groups != null) {
+                for (JSONObject g : groups) {
+                    if (g != null && seenGroups.add(g.optString("id"))) {
+                        allGroups.add(g);
+                        queue.add(g);
+                    }
+                }
+            }
+            while (!queue.isEmpty()) {
+                JSONArray steps = queue.poll().optJSONArray("steps");
+                if (steps == null) continue;
+                ArrayDeque<JSONArray> sq = new ArrayDeque<>();
+                sq.add(steps);
+                while (!sq.isEmpty()) {
+                    JSONArray arr = sq.poll();
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject st = arr.optJSONObject(i);
+                        if (st == null) continue;
+                        ArrayList<JSONArray> subs = new ArrayList<>();
+                        collectSubArrays(st, subs);
+                        for (JSONArray sub : subs) sq.add(sub);
+                        String type = st.optString("type", "macro");
+                        if ("group".equals(type)) {
+                            JSONObject sub = MacroStore.getGroup(ctx, st.optString("group", ""));
+                            if (sub != null && seenGroups.add(sub.optString("id"))) {
+                                allGroups.add(sub);
+                                queue.add(sub);
+                            }
+                        } else if ("macro".equals(type)) {
+                            String mid = st.optString("macro", "");
+                            if (mid.isEmpty() || seenMacros.contains(mid)) continue;
+                            JSONObject m = MacroStore.get(ctx, mid);
+                            if (m != null) { marr.put(m); seenMacros.add(mid); }
+                        }
+                    }
+                }
+            }
             if (macros != null) {
                 for (JSONObject m : macros) {
                     String id = m.optString("id");
-                    if (seen.add(id)) marr.put(m);
-                }
-            }
-            if (groups != null) {
-                for (JSONObject g : groups) {
-                    JSONArray steps = g.optJSONArray("steps");
-                    if (steps == null) continue;
-                    for (int i = 0; i < steps.length(); i++) {
-                        JSONObject st = steps.optJSONObject(i);
-                        if (st == null || !"macro".equals(st.optString("type", "macro"))) continue;
-                        String mid = st.optString("macro", "");
-                        if (mid.isEmpty() || seen.contains(mid)) continue;
-                        JSONObject m = MacroStore.get(ctx, mid);
-                        if (m != null) { marr.put(m); seen.add(mid); }
-                    }
+                    if (seenMacros.add(id)) marr.put(m);
                 }
             }
             JSONObject root = new JSONObject();
@@ -49,9 +87,9 @@ public final class MacroTransfer {
             root.put("type", "macro_export");
             root.put("version", 1);
             root.put("macros", marr);
-            if (groups != null && groups.size() > 0) {
+            if (!allGroups.isEmpty()) {
                 JSONArray garr = new JSONArray();
-                for (JSONObject g : groups) garr.put(g);
+                for (JSONObject g : allGroups) garr.put(g);
                 root.put("groups", garr);
             }
             return root.toString(1);
@@ -74,6 +112,26 @@ public final class MacroTransfer {
         }
         return new JSONArray[]{macros == null ? new JSONArray() : macros,
                 groups == null ? new JSONArray() : groups};
+    }
+
+    private static void remapDeep(JSONObject st, HashMap<String, String> mmap,
+                                  HashMap<String, String> gmap) {
+        try {
+            String mid = st.optString("macro", "");
+            if (mmap.containsKey(mid)) st.put("macro", mmap.get(mid));
+            if ("group".equals(st.optString("type", "macro"))) {
+                String ref = st.optString("group", "");
+                if (gmap.containsKey(ref)) st.put("group", gmap.get(ref));
+            }
+            ArrayList<JSONArray> subs = new ArrayList<>();
+            collectSubArrays(st, subs);
+            for (JSONArray sub : subs) {
+                for (int i = 0; i < sub.length(); i++) {
+                    JSONObject c = sub.optJSONObject(i);
+                    if (c != null) remapDeep(c, mmap, gmap);
+                }
+            }
+        } catch (Throwable ignored) {}
     }
 
     /** 导入：返回 {新增宏数, 新增组合数}。 */
@@ -112,27 +170,31 @@ public final class MacroTransfer {
                 JSONObject o = gex.optJSONObject(i);
                 if (o != null) gids.add(o.optString("id"));
             }
+            HashMap<String, String> gmap = new HashMap<>();
+            for (int i = 0; i < inGroups.length(); i++) {
+                JSONObject g = inGroups.optJSONObject(i);
+                if (g == null) continue;
+                String oldGid = g.optString("id", "");
+                String newGid = oldGid;
+                if (newGid.isEmpty() || gids.contains(newGid)) {
+                    newGid = "g" + System.currentTimeMillis() + "_" + i;
+                    g.put("id", newGid);
+                    g.put("name", MacroStore.name(g) + "（导入）");
+                }
+                if (!oldGid.isEmpty()) gmap.put(oldGid, newGid);
+                gids.add(newGid);
+                gex.put(g);
+                addedG++;
+            }
             for (int i = 0; i < inGroups.length(); i++) {
                 JSONObject g = inGroups.optJSONObject(i);
                 if (g == null) continue;
                 JSONArray steps = g.optJSONArray("steps");
-                if (steps != null) {
-                    for (int k = 0; k < steps.length(); k++) {
-                        JSONObject st = steps.optJSONObject(k);
-                        if (st == null) continue;
-                        String mid = st.optString("macro", "");
-                        if (map.containsKey(mid)) st.put("macro", map.get(mid));
-                    }
+                if (steps == null) continue;
+                for (int k = 0; k < steps.length(); k++) {
+                    JSONObject st = steps.optJSONObject(k);
+                    if (st != null) remapDeep(st, map, gmap);
                 }
-                String gid = g.optString("id", "");
-                if (gid.isEmpty() || gids.contains(gid)) {
-                    gid = "g" + System.currentTimeMillis() + "_" + i;
-                    g.put("id", gid);
-                    g.put("name", MacroStore.name(g) + "（导入）");
-                }
-                gids.add(gid);
-                gex.put(g);
-                addedG++;
             }
             if (addedG > 0) MacroStore.saveGroups(ctx, gex);
         } catch (Throwable ignored) {}

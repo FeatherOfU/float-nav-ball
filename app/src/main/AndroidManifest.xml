@@ -14,6 +14,7 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- 关于页查询 GitHub 最新版本 -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- 下载新版 APK 后安装 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- 录屏：API34+ 前台服务 mediaProjection 类型必需 -->

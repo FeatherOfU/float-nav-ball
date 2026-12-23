@@ -39,6 +39,18 @@ public final class ActionPicker {
     /** excludeOpenMenu：菜单项的选择器里排除「打开球菜单」，避免点了又弹菜单的递归。 */
     public static void show(final Activity ctx, String currentBinding, final OnPicked callback,
                             final boolean excludeOpenMenu) {
+        show(ctx, currentBinding, callback, excludeOpenMenu, new String[0]);
+    }
+
+    /** excludeIds：额外排除的动作 ID（如组合步骤里排除「回放操作 / 录制操作」，避免与正在进行的回放冲突）。 */
+    public static void show(final Activity ctx, String currentBinding, final OnPicked callback,
+                            final boolean excludeOpenMenu, final String[] excludeIds) {
+        show(ctx, currentBinding, callback, excludeOpenMenu, excludeIds, R.string.action_picker_title);
+    }
+
+    public static void show(final Activity ctx, String currentBinding, final OnPicked callback,
+                            final boolean excludeOpenMenu, final String[] excludeIds,
+                            final int titleRes) {
         final List<Row> rows = new ArrayList<>();
         final String currentActionId = ActionRegistry.actionIdOf(currentBinding);
 
@@ -46,6 +58,7 @@ public final class ActionPicker {
         rows.add(new Row(null, ctx.getString(R.string.act_group_system), false));
         for (ActionRegistry.Action a : available) {
             if (!a.system) continue;
+            if (excluded(a.id, excludeIds)) continue;
             String label = ctx.getString(a.nameRes)
                     + (a.available() ? "" : "（" + ctx.getString(R.string.act_requires_api, a.minApi) + "）");
             rows.add(new Row(a.id, label, a.available()));
@@ -54,9 +67,12 @@ public final class ActionPicker {
         for (ActionRegistry.Action a : available) {
             if (a.system) continue;
             if (excludeOpenMenu && ActionRegistry.A_OPEN_MENU.equals(a.id)) continue;
+            if (excluded(a.id, excludeIds)) continue;
             rows.add(new Row(a.id, ctx.getString(a.nameRes), true));
         }
-        rows.add(new Row(ActionRegistry.A_NONE, ctx.getString(R.string.act_none), true));
+        if (!excluded(ActionRegistry.A_NONE, excludeIds)) {
+            rows.add(new Row(ActionRegistry.A_NONE, ctx.getString(R.string.act_none), true));
+        }
 
         ArrayAdapter<Row> adapter = new ArrayAdapter<Row>(ctx, android.R.layout.simple_list_item_1, rows) {
             @Override
@@ -97,7 +113,7 @@ public final class ActionPicker {
                 ViewGroup.LayoutParams.MATCH_PARENT, dialogListHeight(ctx)));
         // 用 setView + 列表点击监听代替 setAdapter 的回调
         final AlertDialog dialog = rounded(new AlertDialog.Builder(ctx)
-                .setTitle(ctx.getString(R.string.action_picker_title))
+                .setTitle(ctx.getString(titleRes))
                 .setView(box)
                 .setNegativeButton(R.string.cancel, null));
         list.setOnItemClickListener((parent, view, which, id) -> {
@@ -119,6 +135,12 @@ public final class ActionPicker {
                     }
         });
         dialog.show();
+    }
+
+    private static boolean excluded(String id, String[] excludeIds) {
+        if (excludeIds == null) return false;
+        for (String x : excludeIds) if (x != null && x.equals(id)) return true;
+        return false;
     }
 
     /** 弹窗列表高度：屏幕高度的 55%，上限 420dp，下限 240dp。 */

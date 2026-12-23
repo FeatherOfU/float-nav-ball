@@ -52,10 +52,15 @@ public class NavBallAccessibilityService extends AccessibilityService {
     // ---------------- #24 操作录制：回放时的「停止回放」小气泡 ----------------
 
     private android.view.View macroStopView;
+    private android.widget.TextView macroStopProgress;
+    private android.view.WindowManager macroStopWm;
+    private android.view.WindowManager.LayoutParams macroStopLp;
+    private int macroStopScreenW;
 
     /**
      * 回放宏时显示一个可点的「停止回放」小气泡（无障碍悬浮窗）。
      * 固定在屏幕顶部中间（录屏一般很少点到那儿），按钮做小一点。
+     * #47：气泡右侧带一行进度文字（第 N/M 步 · 步骤名），由 setMacroProgress 更新。
      */
     public void showMacroStopBubble(final Runnable onClick) {
         hideMacroStopBubble();
@@ -63,21 +68,46 @@ public class NavBallAccessibilityService extends AccessibilityService {
             android.view.WindowManager wm = (android.view.WindowManager) getSystemService(WINDOW_SERVICE);
             if (wm == null) return;
             float d = getResources().getDisplayMetrics().density;
-            android.widget.TextView tv = new android.widget.TextView(this);
-            tv.setText("■ 停止回放");
-            tv.setTextColor(0xFFFFFFFF);
-            tv.setTextSize(11f);
+
+            android.widget.LinearLayout box = new android.widget.LinearLayout(this);
+            box.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+            box.setGravity(android.view.Gravity.CENTER_VERTICAL);
+
+            android.widget.TextView stop = new android.widget.TextView(this);
+            stop.setText("■ 停止回放");
+            stop.setTextColor(0xFFFFFFFF);
+            stop.setTextSize(11f);
             android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
             bg.setColor(0xCC8B0000);
             bg.setCornerRadius(12 * d);
-            tv.setBackground(bg);
-            tv.setPadding((int) (8 * d), (int) (3 * d), (int) (8 * d), (int) (3 * d));
-            tv.setOnClickListener(v -> {
+            stop.setBackground(bg);
+            stop.setPadding((int) (8 * d), (int) (3 * d), (int) (8 * d), (int) (3 * d));
+            box.addView(stop);
+
+            android.widget.TextView prog = new android.widget.TextView(this);
+            prog.setTextColor(0xFFFFFFFF);
+            prog.setTextSize(11f);
+            prog.setMaxLines(1);
+            prog.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            prog.setMaxWidth((int) (320 * d));
+            android.graphics.drawable.GradientDrawable pbg = new android.graphics.drawable.GradientDrawable();
+            pbg.setColor(0xCC2B2F36);
+            pbg.setCornerRadius(12 * d);
+            prog.setBackground(pbg);
+            prog.setPadding((int) (8 * d), (int) (3 * d), (int) (8 * d), (int) (3 * d));
+            prog.setVisibility(android.view.View.GONE);
+            android.widget.LinearLayout.LayoutParams plp = new android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+            plp.leftMargin = (int) (6 * d);
+            box.addView(prog, plp);
+
+            box.setOnClickListener(v -> {
                 if (onClick != null) onClick.run();
             });
-            tv.measure(android.view.View.MeasureSpec.makeMeasureSpec(0, android.view.View.MeasureSpec.UNSPECIFIED),
+            box.measure(android.view.View.MeasureSpec.makeMeasureSpec(0, android.view.View.MeasureSpec.UNSPECIFIED),
                     android.view.View.MeasureSpec.makeMeasureSpec(0, android.view.View.MeasureSpec.UNSPECIFIED));
-            final int bw = tv.getMeasuredWidth(), bh = tv.getMeasuredHeight();
+            final int bw = box.getMeasuredWidth(), bh = box.getMeasuredHeight();
             android.graphics.Point sz = new android.graphics.Point();
             wm.getDefaultDisplay().getRealSize(sz);
             final int W = sz.x, H = sz.y;
@@ -98,7 +128,7 @@ public class NavBallAccessibilityService extends AccessibilityService {
             }
             if (android.os.Build.VERSION.SDK_INT >= 30) lp.setFitInsetsTypes(0);
             // 可以按住拖动（松手不动 = 点击停止）
-            tv.setOnTouchListener(new android.view.View.OnTouchListener() {
+            box.setOnTouchListener(new android.view.View.OnTouchListener() {
                 float downX, downY;
                 int startX, startY;
                 boolean moved;
@@ -127,8 +157,31 @@ public class NavBallAccessibilityService extends AccessibilityService {
                     return false;
                 }
             });
-            wm.addView(tv, lp);
-            macroStopView = tv;
+            wm.addView(box, lp);
+            macroStopView = box;
+            macroStopProgress = prog;
+            macroStopWm = wm;
+            macroStopLp = lp;
+            macroStopScreenW = W;
+        } catch (Throwable ignored) {}
+    }
+
+    /** #47：更新回放气泡上的进度文字（空字符串则隐藏进度）。 */
+    public void setMacroProgress(String text) {
+        try {
+            if (macroStopProgress == null || macroStopView == null) return;
+            if (text == null) text = "";
+            if (text.contentEquals(macroStopProgress.getText())) return;
+            macroStopProgress.setText(text);
+            macroStopProgress.setVisibility(text.isEmpty() ? android.view.View.GONE : android.view.View.VISIBLE);
+            if (macroStopLp != null && macroStopWm != null) {
+                macroStopView.measure(
+                        android.view.View.MeasureSpec.makeMeasureSpec(0, android.view.View.MeasureSpec.UNSPECIFIED),
+                        android.view.View.MeasureSpec.makeMeasureSpec(0, android.view.View.MeasureSpec.UNSPECIFIED));
+                int bw = macroStopView.getMeasuredWidth();
+                macroStopLp.x = Math.max(0, (macroStopScreenW - bw) / 2);
+                macroStopWm.updateViewLayout(macroStopView, macroStopLp);
+            }
         } catch (Throwable ignored) {}
     }
 
@@ -216,6 +269,9 @@ public class NavBallAccessibilityService extends AccessibilityService {
             }
         } catch (Throwable ignored) {}
         macroStopView = null;
+        macroStopProgress = null;
+        macroStopWm = null;
+        macroStopLp = null;
     }
 
     /**
@@ -332,6 +388,23 @@ public class NavBallAccessibilityService extends AccessibilityService {
             }
         } catch (Throwable ignored) {}
         return false;
+    }
+
+    /** 当前前台应用的包名（跳过自身无障碍窗），用于 #44 条件判断。 */
+    public String currentForegroundPackage() {
+        try {
+            List<AccessibilityWindowInfo> wins = getWindows();
+            if (wins == null) return "";
+            String self = getPackageName();
+            for (AccessibilityWindowInfo w : wins) {
+                if (w == null || !w.isActive()) continue;
+                AccessibilityNodeInfo root = w.getRoot();
+                if (root == null) continue;
+                CharSequence pn = root.getPackageName();
+                if (pn != null && !self.equals(pn.toString())) return pn.toString();
+            }
+        } catch (Throwable ignored) {}
+        return "";
     }
 
     /** 粗略判断最近任务界面是否在屏（卡片上都有 desc="更多" 的 ImageButton）。 */

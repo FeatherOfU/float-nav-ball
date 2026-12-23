@@ -1,8 +1,10 @@
 package top.saymzx.floatnavball;
 
 import android.app.AlertDialog;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.text.InputType;
+import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
@@ -16,16 +18,36 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 
-/** #24 组合编辑：有序步骤（宏 / 系统动作）+ 每步间隔 + 组的循环设置。 */
+/**
+ * #24 组合编辑：流程块编辑器。
+ * 步骤类型：macro（缺省）/ action / group（#42）/ repeat（#46）/ cond（#44）。
+ * 条件分支采用「单线切换」：编辑时一次只显示满足线或不满足线，两条数据都保存。
+ */
 public class MacroGroupEditActivity extends AppCompatActivity {
 
-    private EditText nameEt, repeatEt, intervalEt;
+    private static final int C_MACRO = 0xFF56606E;
+    private static final int C_ACTION = 0xFF7A5FA8;
+    private static final int C_GROUP = 0xFF2E8B6B;
+    private static final int C_REPEAT = 0xFFC77700;
+    private static final int C_COND = 0xFF2A7FA8;
+    private static final int C_YES = 0xFF1E9E5A;
+
+    private EditText nameEt;
+    private TextView loopBtn;
     private LinearLayout stepsBox;
     private final List<JSONObject> steps = new ArrayList<>();
-    private final List<EditText> gapFields = new ArrayList<>();
     private String groupId;
+    private int repeat = 1;
+    private long interval = 300;
+    // #47 步骤失败时：skip = 跳过继续（默认，等价于旧版行为）/ abort = 中止整次回放
+    private String failMode = "skip";
+    // 条件分支当前显示哪条线（按 JSONObject 身份记，重排/增删不影响）
+    private final Map<JSONObject, String> activeBranch = new IdentityHashMap<>();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -37,37 +59,24 @@ public class MacroGroupEditActivity extends AppCompatActivity {
             ab.setDisplayHomeAsUpEnabled(true);
         }
         nameEt = findViewById(R.id.groupName);
-        repeatEt = findViewById(R.id.groupRepeat);
-        intervalEt = findViewById(R.id.groupInterval);
+        loopBtn = findViewById(R.id.btnLoopSetting);
         stepsBox = findViewById(R.id.groupSteps);
         groupId = getIntent().getStringExtra("groupId");
 
-        int repeat = 1;
-        long interval = 300;
-        String name = "";
         if (groupId != null) {
             JSONObject g = MacroStore.getGroup(this, groupId);
             if (g != null) {
-                name = MacroStore.name(g);
+                nameEt.setText(MacroStore.name(g));
                 repeat = MacroStore.repeat(g);
                 interval = MacroStore.interval(g);
-                JSONArray arr = g.optJSONArray("steps");
-                if (arr != null) {
-                    for (int i = 0; i < arr.length(); i++) {
-                        JSONObject st = arr.optJSONObject(i);
-                        if (st != null) steps.add(st);
-                    }
-                }
+                failMode = g.optString("failMode", "skip");
+                loadSteps(g.optJSONArray("steps"), steps);
             }
         }
-        nameEt.setText(name);
-        repeatEt.setText(String.valueOf(repeat));
-        intervalEt.setText(String.valueOf(interval));
-
-        findViewById(R.id.btnAddMacroStep).setOnClickListener(v -> pickMacro());
-        findViewById(R.id.btnAddActionStep).setOnClickListener(v -> pickAction());
-        findViewById(R.id.btnGroupSave).setOnClickListener(v -> save());
-        renderSteps();
+        loopBtn.setOnClickListener(v -> openLoopDialog());
+        findViewById(R.id.btnAddStep).setOnClickListener(v -> showAddStepSheet());
+        findViewById(R.id.btnRunLog).setOnClickListener(v -> showRunLog());
+        render();
     }
 
     @Override
@@ -78,162 +87,977 @@ public class MacroGroupEditActivity extends AppCompatActivity {
 
     private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
 
-    private void pickMacro() {
-        final List<JSONObject> ms = MacroStore.list(this);
-        if (ms.isEmpty()) {
-            Toast.makeText(this, R.string.macro_none, Toast.LENGTH_SHORT).show();
-            return;
-        }
-        final String[] labels = new String[ms.size()];
-        for (int i = 0; i < ms.size(); i++) labels[i] = MacroStore.name(ms.get(i));
-        new AlertDialog.Builder(this)
-                .setTitle(R.string.macro_group_add_macro)
-                .setItems(labels, (d, w) -> {
-                    try {
-                        JSONObject st = new JSONObject();
-                        st.put("type", "macro");
-                        st.put("macro", ms.get(w).optString("id"));
-                        st.put("gap", 300);
-                        steps.add(st);
-                        renderSteps();
-                    } catch (Throwable ignored) {}
-                })
-                .setNegativeButton(R.string.macro_cancel, null)
-                .show();
+    private GradientDrawable roundBg(int color, float radiusDp, int strokeColor) {
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(color);
+        bg.setCornerRadius(dp(1) * radiusDp);
+        if (strokeColor != 0) bg.setStroke(Math.max(1, dp(1)), strokeColor);
+        return bg;
     }
 
-    private void pickAction() {
-        final List<ActionRegistry.Action> acts = new ArrayList<>();
-        for (ActionRegistry.Action a : ActionRegistry.availableActions(this)) {
-            if (a.system) acts.add(a);
+    private static void loadSteps(JSONArray arr, List<JSONObject> out) {
+        out.clear();
+        if (arr == null) return;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject st = arr.optJSONObject(i);
+            if (st != null) out.add(st);
         }
-        final String[] labels = new String[acts.size()];
-        for (int i = 0; i < acts.size(); i++) labels[i] = getString(acts.get(i).nameRes);
-        new AlertDialog.Builder(this)
-                .setTitle(R.string.macro_group_add_action)
-                .setItems(labels, (d, w) -> {
-                    try {
-                        JSONObject st = new JSONObject();
-                        st.put("type", "action");
-                        st.put("binding", acts.get(w).id);
-                        st.put("gap", 300);
-                        steps.add(st);
-                        renderSteps();
-                    } catch (Throwable ignored) {}
-                })
-                .setNegativeButton(R.string.macro_cancel, null)
-                .show();
     }
 
-    private String stepLabel(JSONObject st) {
-        if ("action".equals(st.optString("type", "macro"))) {
+    private static JSONArray toArray(List<JSONObject> list) {
+        JSONArray arr = new JSONArray();
+        for (JSONObject o : list) arr.put(o);
+        return arr;
+    }
+
+    private static void putSafe(JSONObject o, String k, Object v) {
+        try { o.put(k, v); } catch (Throwable ignored) {}
+    }
+
+    private List<JSONObject> subList(JSONObject st, String key) {
+        List<JSONObject> out = new ArrayList<>();
+        loadSteps(st.optJSONArray(key), out);
+        return out;
+    }
+
+    private void saveSub(JSONObject st, String key, List<JSONObject> list) {
+        putSafe(st, key, toArray(list));
+    }
+
+    // ---------------- 小组件 ----------------
+
+    private TextView badge(String ch, int color) {
+        TextView v = new TextView(this);
+        v.setText(ch);
+        v.setTextSize(15f);
+        v.setTextColor(0xFFFFFFFF);
+        v.setGravity(Gravity.CENTER);
+        v.setBackground(roundBg(color, 9, 0));
+        v.setLayoutParams(new LinearLayout.LayoutParams(dp(30), dp(30)));
+        return v;
+    }
+
+    private TextView chip(String text, View.OnClickListener click) {
+        TextView v = new TextView(this);
+        v.setText(text);
+        v.setTextSize(11f);
+        v.setTextColor(0xFF676D77);
+        v.setBackground(roundBg(0xFFF0F2F5, 12, 0));
+        v.setPadding(dp(8), dp(5), dp(8), dp(5));
+        v.setOnClickListener(click);
+        return v;
+    }
+
+    private TextView smallText(String text, int color, float size, View.OnClickListener click) {
+        TextView v = new TextView(this);
+        v.setText(text);
+        v.setTextSize(size);
+        v.setTextColor(color);
+        v.setPadding(dp(4), dp(4), dp(4), dp(4));
+        if (click != null) v.setOnClickListener(click);
+        return v;
+    }
+
+    private View connector() {
+        View v = new View(this);
+        v.setBackgroundColor(0xFFD9DDE3);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(2), dp(12));
+        lp.leftMargin = dp(26);
+        v.setLayoutParams(lp);
+        return v;
+    }
+
+    private LinearLayout card(int bg, int stroke, float radius) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(12), dp(11), dp(10), dp(11));
+        box.setBackground(roundBg(bg, radius, stroke));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        box.setLayoutParams(lp);
+        return box;
+    }
+
+    // ---------------- 渲染 ----------------
+
+    private String gapText(JSONObject st) {
+        String raw = st.optString("gap", "0");
+        return raw + "ms";
+    }
+
+    private String stepName(JSONObject st) {
+        String type = st.optString("type", "macro");
+        if ("action".equals(type)) {
             return getString(R.string.macro_group_step_action,
                     ActionRegistry.name(this, st.optString("binding", "")));
+        }
+        if ("group".equals(type)) {
+            JSONObject g = MacroStore.getGroup(this, st.optString("group", ""));
+            return getString(R.string.macro_group_step_group,
+                    g == null ? getString(R.string.macro_group_deleted_group) : MacroStore.name(g));
+        }
+        if ("repeat".equals(type)) {
+            return getString(R.string.macro_group_repeat_title);
         }
         JSONObject m = MacroStore.get(this, st.optString("macro", ""));
         return getString(R.string.macro_group_step_macro,
                 m == null ? getString(R.string.macro_group_deleted_macro) : MacroStore.name(m));
     }
 
-    private void renderSteps() {
-        stepsBox.removeAllViews();
-        gapFields.clear();
-        if (steps.isEmpty()) {
-            TextView tv = new TextView(this);
-            tv.setText(R.string.macro_group_empty);
-            tv.setTextColor(0xFF9AA0A8);
-            tv.setPadding(dp(4), dp(8), dp(4), dp(8));
-            stepsBox.addView(tv);
-            return;
+    private String stepSub(JSONObject st) {
+        String type = st.optString("type", "macro");
+        if ("action".equals(type)) {
+            String b = st.optString("binding", "");
+            if (ActionRegistry.usesAppIcon(ActionRegistry.actionIdOf(b))) {
+                String p = ActionRegistry.paramOf(b);
+                if (!p.isEmpty()) {
+                    try {
+                        return String.valueOf(getPackageManager().getApplicationLabel(
+                                getPackageManager().getApplicationInfo(p, 0)));
+                    } catch (Throwable ignored) {}
+                }
+            }
         }
-        for (int i = 0; i < steps.size(); i++) {
-            final int idx = i;
-            final JSONObject st = steps.get(i);
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        if ("macro".equals(type)) {
+            JSONObject m = MacroStore.get(this, st.optString("macro", ""));
+            if (m != null) {
+                JSONArray arr = m.optJSONArray("strokes");
+                return (arr == null ? 0 : arr.length()) + " 触点 · "
+                        + Math.round(m.optLong("dur", 0) / 1000f) + " 秒";
+            }
+        }
+        return "";
+    }
 
-            TextView label = new TextView(this);
-            label.setText((i + 1) + ". " + stepLabel(st));
-            label.setTextSize(14f);
-            label.setTextColor(0xFF1C1E23);
-            label.setLayoutParams(new LinearLayout.LayoutParams(0,
-                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            row.addView(label);
-
-            EditText gap = new EditText(this);
-            gap.setInputType(InputType.TYPE_CLASS_NUMBER);
-            gap.setText(String.valueOf(st.optLong("gap", 0)));
-            gap.setHint(R.string.macro_group_gap_hint);
-            gap.setTextSize(13f);
-            gap.setLayoutParams(new LinearLayout.LayoutParams(dp(72),
-                    LinearLayout.LayoutParams.WRAP_CONTENT));
-            row.addView(gap);
-            gapFields.add(gap);
-
-            Button up = new Button(this);
-            up.setText("↑");
-            up.setOnClickListener(v -> {
-                if (idx > 0) {
-                    JSONObject t = steps.get(idx - 1);
-                    steps.set(idx - 1, steps.get(idx));
-                    steps.set(idx, t);
-                    renderSteps();
-                }
-            });
-            row.addView(up);
-            Button down = new Button(this);
-            down.setText("↓");
-            down.setOnClickListener(v -> {
-                if (idx < steps.size() - 1) {
-                    JSONObject t = steps.get(idx + 1);
-                    steps.set(idx + 1, steps.get(idx));
-                    steps.set(idx, t);
-                    renderSteps();
-                }
-            });
-            row.addView(down);
-            Button rm = new Button(this);
-            rm.setText("✕");
-            rm.setOnClickListener(v -> {
-                steps.remove(idx);
-                renderSteps();
-            });
-            row.addView(rm);
-            stepsBox.addView(row);
+    private void render() {
+        stepsBox.removeAllViews();
+        renderList(steps, stepsBox, 0, () -> {});
+        if (steps.isEmpty()) {
+            TextView tv = smallText(getString(R.string.macro_group_empty), 0xFF9AA0A8, 14f, null);
+            tv.setPadding(dp(4), dp(10), dp(4), dp(10));
+            stepsBox.addView(tv);
         }
     }
 
-    private void save() {
-        try {
-            for (int i = 0; i < steps.size() && i < gapFields.size(); i++) {
-                long gap = 0;
-                try {
-                    gap = Long.parseLong(gapFields.get(i).getText().toString().trim());
-                } catch (Throwable ignored) {}
-                steps.get(i).put("gap", Math.max(0, gap));
+    /**
+     * 渲染一层步骤（主线 / 重复段子步骤 / 条件分支线）。
+     * persist：这一层列表是临时副本时，改完要把它写回所属步骤（否则改动会丢）。
+     */
+    private void renderList(final List<JSONObject> list, LinearLayout parent, final int indent,
+                            final Runnable persist) {
+        final List<View> views = new ArrayList<>();
+        for (int i = 0; i < list.size(); i++) {
+            final int idx = i;
+            final JSONObject st = list.get(i);
+            if (i > 0 && indent == 0) parent.addView(connector());
+            View v = renderBlock(st, list, idx, indent, parent, persist, views);
+            if (v != null) views.add(v);
+        }
+    }
+
+    private View renderBlock(final JSONObject st, final List<JSONObject> list, final int idx,
+                             final int indent, LinearLayout parent, final Runnable persist,
+                             final List<View> views) {
+        String type = st.optString("type", "macro");
+        if ("repeat".equals(type)) {
+            return renderRepeat(st, list, idx, indent, parent, persist, views);
+        } else if ("cond".equals(type)) {
+            return renderCond(st, list, idx, indent, parent, persist, views);
+        } else {
+            return renderSimple(st, list, idx, indent, parent, type, persist, views);
+        }
+    }
+
+    // ---------------- 卡片上的图标按钮（走图标包，随外观设置的图标风格变） ----------------
+
+    private android.widget.ImageView iconBtn(String key, int color, View.OnClickListener click) {
+        android.widget.ImageView iv = new android.widget.ImageView(this);
+        iv.setImageDrawable(androidx.core.content.ContextCompat.getDrawable(this, IconSet.resolve(this, key)));
+        iv.setColorFilter(color);
+        iv.setPadding(dp(8), dp(8), dp(8), dp(8));
+        iv.setLayoutParams(new LinearLayout.LayoutParams(dp(36), dp(36)));
+        iv.setOnClickListener(click);
+        return iv;
+    }
+
+    /** 拖动把手：按住它上下拖，松手后把这个步骤移动到新位置（同一层内）。 */
+    private View dragHandle(final List<JSONObject> list, final int idx, final List<View> views,
+                            final View card, final Runnable persist) {
+        android.widget.ImageView iv = new android.widget.ImageView(this);
+        iv.setImageDrawable(androidx.core.content.ContextCompat.getDrawable(this, IconSet.resolve(this, "drag")));
+        iv.setColorFilter(0xFFB0B6BE);
+        iv.setPadding(dp(9), dp(9), dp(9), dp(9));
+        iv.setLayoutParams(new LinearLayout.LayoutParams(dp(34), dp(34)));
+        iv.setOnTouchListener(new View.OnTouchListener() {
+            float downRawY;
+            int target;
+            int[] centers;      // 每个兄弟卡片原始的中心 Y（屏幕坐标）
+            float stepShift;    // 其他卡片让位时挪动的距离 = 被拖卡片高 + 间距
+
+            @Override
+            public boolean onTouch(View v, android.view.MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case android.view.MotionEvent.ACTION_DOWN: {
+                        downRawY = e.getRawY();
+                        target = idx;
+                        if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(true);
+                        // 记下每个兄弟卡片的中心，用于实时判断落点
+                        int n = Math.min(views.size(), list.size());
+                        centers = new int[n];
+                        for (int i = 0; i < n; i++) {
+                            int[] l = new int[2];
+                            views.get(i).getLocationOnScreen(l);
+                            centers[i] = l[1] + views.get(i).getHeight() / 2;
+                        }
+                        int spacing = 0;
+                        if (n > 1) {
+                            spacing = Math.max(0, views.get(1).getTop() - views.get(0).getBottom());
+                        }
+                        stepShift = card.getHeight() + spacing;
+                        card.setAlpha(0.9f);
+                        card.setElevation(dp(8));
+                        return true;
+                    }
+                    case android.view.MotionEvent.ACTION_MOVE: {
+                        float dy = e.getRawY() - downRawY;
+                        card.setTranslationY(dy);
+                        int myCenter = centers[idx] + (int) dy;
+                        int t = 0;
+                        for (int i = 0; i < centers.length; i++) {
+                            if (i == idx) continue;
+                            if (centers[i] < myCenter) t++;
+                        }
+                        int newTarget = Math.max(0, Math.min(t, list.size() - 1));
+                        if (newTarget != target) {
+                            target = newTarget;
+                            // 实时让位：被拖卡片经过的地方，其他卡片挪开一格
+                            for (int i = 0; i < centers.length; i++) {
+                                if (i == idx) continue;
+                                float shift = 0;
+                                if (target > idx && i > idx && i <= target) shift = -stepShift;
+                                else if (target < idx && i >= target && i < idx) shift = stepShift;
+                                final float to = shift;
+                                views.get(i).animate().translationY(to).setDuration(110).start();
+                            }
+                        }
+                        return true;
+                    }
+                    case android.view.MotionEvent.ACTION_UP:
+                    case android.view.MotionEvent.ACTION_CANCEL: {
+                        boolean up = e.getActionMasked() == android.view.MotionEvent.ACTION_UP;
+                        if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(false);
+                        // 让位动画归零，然后按落点重排重绘
+                        for (int i = 0; i < views.size(); i++) {
+                            if (i != idx) {
+                                views.get(i).animate().cancel();
+                                views.get(i).setTranslationY(0);
+                            }
+                        }
+                        card.setAlpha(1f);
+                        card.setElevation(0);
+                        if (up && target != idx && target >= 0 && target < list.size() && idx < list.size()) {
+                            JSONObject moved = list.remove(idx);
+                            list.add(Math.min(target, list.size()), moved);
+                            if (persist != null) persist.run();
+                            render();
+                        } else {
+                            card.setTranslationY(0);
+                        }
+                        return true;
+                    }
+                }
+                return false;
             }
+        });
+        return iv;
+    }
+
+    private void deleteStep(final JSONObject st, final List<JSONObject> list, final int idx,
+                            final Runnable persist) {
+        try {
+            if (idx >= 0 && idx < list.size()) {
+                list.remove(idx);
+                if (persist != null) persist.run();
+                render();
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private View renderSimple(final JSONObject st, final List<JSONObject> list, final int idx,
+                              final int indent, LinearLayout parent, String type,
+                              final Runnable persist, final List<View> views) {
+        int color = "action".equals(type) ? C_ACTION : "group".equals(type) ? C_GROUP : C_MACRO;
+        String icon = "action".equals(type) ? "⚡" : "group".equals(type) ? "▣" : "▤";
+        LinearLayout box = card(0xFFFFFFFF, 0xFFE9EBEF, 16);
+        if (indent > 0) ((LinearLayout.LayoutParams) box.getLayoutParams()).leftMargin = dp(indent);
+
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.addView(badge(icon, color));
+
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        blp.leftMargin = dp(10);
+        top.addView(body, blp);
+        body.addView(smallText(stepName(st), 0xFF1C1E23, 14f, null));
+        String sub = stepSub(st);
+        if (!sub.isEmpty()) body.addView(smallText(sub, 0xFF9AA0A8, 11f, null));
+
+        top.addView(chip(gapText(st), v -> openGapDialog(st)));
+        final LinearLayout boxRef = box;
+        top.addView(iconBtn("edit", 0xFF676D77, v -> editStep(st, list, idx, persist)));
+        top.addView(iconBtn("delete", 0xFFC8473B, v -> deleteStep(st, list, idx, persist)));
+        top.addView(dragHandle(list, idx, views, boxRef, persist));
+        box.addView(top);
+        parent.addView(box);
+        return box;
+    }
+
+    private View renderRepeat(final JSONObject st, final List<JSONObject> list, final int idx,
+                              final int indent, LinearLayout parent, final Runnable persist,
+                              final List<View> views) {
+        LinearLayout box = card(0xFFFDFDFE, 0xFFE9EBEF, 18);
+        GradientDrawable bg = roundBg(0xFFFDFDFE, 18, 0xFFE9EBEF);
+        bg.setStroke(Math.max(1, dp(1)), 0xFFE9EBEF);
+        bg.setCornerRadius(dp(18));
+        box.setBackground(bg);
+        if (indent > 0) ((LinearLayout.LayoutParams) box.getLayoutParams()).leftMargin = dp(indent);
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(badge("⟳", C_REPEAT));
+        TextView name = smallText(getString(R.string.macro_group_repeat_title), 0xFF1C1E23, 14f, null);
+        name.setPadding(dp(10), 0, dp(6), 0);
+        head.addView(name, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        int times = st.optInt("times", 3);
+        TextView cnt = smallText("×" + (times == 0 ? "∞" : times), C_REPEAT, 12f, null);
+        cnt.setPadding(dp(6), dp(3), dp(6), dp(3));
+        cnt.setBackground(roundBg(0xFFFDF3E6, 10, 0));
+        cnt.setOnClickListener(v -> editStep(st, list, idx, persist));
+        head.addView(cnt);
+        TextView gapChip = chip(gapText(st), v -> openGapDialog(st));
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        glp.leftMargin = dp(8);
+        head.addView(gapChip, glp);
+        final LinearLayout boxRef = box;
+        head.addView(iconBtn("delete", 0xFFC8473B, v -> deleteStep(st, list, idx, persist)));
+        head.addView(dragHandle(list, idx, views, boxRef, persist));
+        box.addView(head);
+
+        final List<JSONObject> children = subList(st, "steps");
+        final Runnable saveChildren = () -> saveSub(st, "steps", children);
+        LinearLayout cbody = new LinearLayout(this);
+        cbody.setOrientation(LinearLayout.VERTICAL);
+        cbody.setPadding(dp(10), dp(8), 0, dp(2));
+        box.addView(cbody);
+        renderList(children, cbody, 0, saveChildren);
+        if (children.isEmpty()) {
+            cbody.addView(smallText(getString(R.string.macro_group_empty), 0xFF9AA0A8, 12f, null));
+        }
+        TextView addChild = smallText(getString(R.string.macro_group_add_child), 0xFF676D77, 12f,
+                v -> showAddStepSheet(children, -1, saveChildren));
+        addChild.setPadding(dp(10), dp(8), dp(10), dp(4));
+        cbody.addView(addChild);
+        parent.addView(box);
+        return box;
+    }
+
+    private View renderCond(final JSONObject st, final List<JSONObject> list, final int idx,
+                            final int indent, LinearLayout parent, final Runnable persist,
+                            final List<View> views) {
+        // 判断头 + 单线切换合为一张卡片（统一白底、无拼接底色），卡片间距靠主线竖线连接
+        LinearLayout box = card(0xFFFFFFFF, 0xFFE9EBEF, 16);
+        if (indent > 0) ((LinearLayout.LayoutParams) box.getLayoutParams()).leftMargin = dp(indent);
+        box.setPadding(0, 0, 0, 0);
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(dp(12), dp(11), dp(10), dp(11));
+        TextView dia = smallText("◈", 0xFFFFFFFF, 15f, null);
+        dia.setGravity(Gravity.CENTER);
+        dia.setBackground(roundBg(C_COND, 8, 0));
+        dia.setLayoutParams(new LinearLayout.LayoutParams(dp(30), dp(30)));
+        head.addView(dia);
+        TextView ntitle = smallText(condDesc(st), 0xFF1C1E23, 14f, null);
+        ntitle.setPadding(dp(10), 0, dp(6), 0);
+        head.addView(ntitle, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        head.addView(iconBtn("edit", C_COND, v -> openCondDialog(st)));
+        head.addView(iconBtn("delete", 0xFFC8473B, v -> deleteStep(st, list, idx, persist)));
+        head.addView(dragHandle(list, idx, views, box, persist));
+        box.addView(head);
+
+        // 头部与下面的切换条之间：一条很淡的分隔线
+        View divider = new View(this);
+        divider.setBackgroundColor(0xFFF0F1F4);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
+        dlp.leftMargin = dp(12);
+        dlp.rightMargin = dp(12);
+        box.addView(divider, dlp);
+
+        // 切换条
+        final List<JSONObject> thenList = subList(st, "then");
+        final List<JSONObject> elseList = subList(st, "else");
+        String cur = activeBranch.get(st);
+        if (!"then".equals(cur) && !"else".equals(cur)) cur = "then";
+        final String line = cur;
+
+        LinearLayout tabs = new LinearLayout(this);
+        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        tabs.setBackground(roundBg(0xFFF3F5F8, 12, 0));
+        tabs.setPadding(dp(4), dp(4), dp(4), dp(4));
+        LinearLayout.LayoutParams tabsLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        tabsLp.leftMargin = dp(12);
+        tabsLp.rightMargin = dp(12);
+        tabsLp.topMargin = dp(10);
+        tabs.setLayoutParams(tabsLp);
+        LinearLayout.LayoutParams tabLp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        final TextView thenTab = branchTab(getString(R.string.macro_group_then), thenList.size(),
+                "then".equals(line), C_YES);
+        final TextView elseTab = branchTab(getString(R.string.macro_group_else), elseList.size(),
+                "else".equals(line), 0xFF4A5058);
+        thenTab.setLayoutParams(tabLp);
+        elseTab.setLayoutParams(tabLp);
+        thenTab.setOnClickListener(v -> { activeBranch.put(st, "then"); render(); });
+        elseTab.setOnClickListener(v -> { activeBranch.put(st, "else"); render(); });
+        tabs.addView(thenTab); tabs.addView(elseTab);
+        box.addView(tabs);
+
+        final List<JSONObject> shown = "then".equals(line) ? thenList : elseList;
+        final Runnable saveBranch = () -> saveSub(st, line, shown);
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(dp(12), dp(10), dp(12), dp(10));
+        renderList(shown, body, 0, saveBranch);
+        if (shown.isEmpty()) body.addView(smallText(getString(R.string.macro_group_empty),
+                0xFF9AA0A8, 12f, null));
+        TextView add = smallText("then".equals(line)
+                ? getString(R.string.macro_group_add_then) : getString(R.string.macro_group_add_else),
+                0xFF676D77, 12f, v -> showAddStepSheet(shown, -1, saveBranch));
+        add.setPadding(dp(8), dp(6), dp(8), dp(4));
+        body.addView(add);
+        box.addView(body);
+        parent.addView(box);
+        return box;
+    }
+
+    private TextView branchTab(String label, int count, boolean active, int activeColor) {
+        TextView t = new TextView(this);
+        t.setText(label + " " + getString(R.string.macro_group_step_count, count));
+        t.setTextSize(12f);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(6), dp(8), dp(6), dp(8));
+        t.setTextColor(active ? activeColor : 0xFF676D77);
+        t.setBackground(roundBg(active ? (activeColor == C_YES ? 0xFFE7F5EC : 0xFFECEEF1)
+                : 0x00000000, 10, 0));
+        return t;
+    }
+
+    private String condDesc(JSONObject st) {
+        return MacroFormat.cond(this, st.optJSONObject("cond"));
+    }
+
+    // ---------------- 添加步骤（底部选择面板） ----------------
+
+    private void showAddStepSheet() { showAddStepSheet(steps, -1, () -> {}); }
+
+    private void showAddStepSheet(final List<JSONObject> target, final int replaceIdx,
+                                  final Runnable persist) {
+        final String[] items = {
+                "▤  " + getString(R.string.macro_group_add_macro),
+                "⚡  " + getString(R.string.macro_group_add_action),
+                "▣  " + getString(R.string.macro_group_add_group),
+                "⟳  " + getString(R.string.macro_group_add_repeat),
+                "◈  " + getString(R.string.macro_group_cond_title)
+        };
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.macro_group_add_step)
+                .setItems(items, (d, w) -> {
+                    switch (w) {
+                        case 0: pickMacro(target, replaceIdx, persist, false, ""); break;
+                        case 1: pickAction(target, replaceIdx, persist, false, ""); break;
+                        case 2: pickGroup(target, replaceIdx, persist, false, ""); break;
+                        case 3: {
+                            JSONObject st = new JSONObject();
+                            putSafe(st, "type", "repeat");
+                            putSafe(st, "times", 3);
+                            putSafe(st, "gap", 300);
+                            putSafe(st, "steps", new JSONArray());
+                            insertStep(target, replaceIdx, st, persist);
+                            break;
+                        }
+                        case 4: {
+                            JSONObject st = new JSONObject();
+                            putSafe(st, "type", "cond");
+                            putSafe(st, "gap", 300);
+                            putSafe(st, "cond", new JSONObject());
+                            putSafe(st, "then", new JSONArray());
+                            putSafe(st, "else", new JSONArray());
+                            insertStep(target, replaceIdx, st, persist);
+                            openCondDialog(st);
+                            break;
+                        }
+                    }
+                })
+                .setNegativeButton(R.string.macro_cancel, null)
+                .show();
+    }
+
+    private void insertStep(List<JSONObject> target, int replaceIdx, JSONObject st,
+                            Runnable persist) {
+        if (replaceIdx >= 0 && replaceIdx < target.size()) target.set(replaceIdx, st);
+        else target.add(st);
+        if (persist != null) persist.run();
+        render();
+    }
+
+    /**
+     * 选宏。replace=true 表示「更换」（标题写更换、当前项打 ✓、保留原间隔）；
+     * replace=false 表示新增。
+     */
+    private void pickMacro(final List<JSONObject> target, final int replaceIdx,
+                           final Runnable persist, final boolean replace, final String curId) {
+        final List<JSONObject> ms = MacroStore.list(this);
+        if (ms.isEmpty()) { Toast.makeText(this, R.string.macro_none, Toast.LENGTH_SHORT).show(); return; }
+        final String[] labels = new String[ms.size()];
+        for (int i = 0; i < ms.size(); i++) {
+            String id = ms.get(i).optString("id");
+            labels[i] = MacroStore.name(ms.get(i)) + (replace && id.equals(curId) ? "  ✓" : "");
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(replace ? R.string.macro_group_replace_macro : R.string.macro_group_add_macro)
+                .setItems(labels, (d, w) -> {
+                    JSONObject st = new JSONObject();
+                    putSafe(st, "type", "macro");
+                    putSafe(st, "macro", ms.get(w).optString("id"));
+                    putSafe(st, "gap", currentGap(target, replaceIdx));
+                    insertStep(target, replaceIdx, st, persist);
+                }).setNegativeButton(R.string.macro_cancel, null).show();
+    }
+
+    private String currentGap(List<JSONObject> target, int replaceIdx) {
+        if (replaceIdx >= 0 && replaceIdx < target.size()) {
+            return target.get(replaceIdx).optString("gap", "300");
+        }
+        return "300";
+    }
+
+    private void pickAction(final List<JSONObject> target, final int replaceIdx,
+                            final Runnable persist, final boolean replace, final String curBinding) {
+        ActionPicker.show(this, replace ? curBinding : "", binding2 -> {
+            if (binding2 == null || binding2.isEmpty()) return;
+            JSONObject st = new JSONObject();
+            putSafe(st, "type", "action");
+            putSafe(st, "binding", binding2);
+            putSafe(st, "gap", currentGap(target, replaceIdx));
+            insertStep(target, replaceIdx, st, persist);
+        }, false, new String[]{ActionRegistry.A_MACRO, ActionRegistry.A_MACRO_REC, ActionRegistry.A_NONE},
+                replace ? R.string.macro_group_replace_action : R.string.action_picker_title);
+    }
+
+    private void pickGroup(final List<JSONObject> target, final int replaceIdx,
+                           final Runnable persist, final boolean replace, final String curId) {
+        final List<JSONObject> all = MacroStore.listGroups(this);
+        final List<JSONObject> cand = new ArrayList<>();
+        for (JSONObject g : all) {
+            String gid = g.optString("id");
+            if (gid.equals(groupId) || groupId != null && wouldCycle(gid, groupId, new HashSet<>())) continue;
+            cand.add(g);
+        }
+        if (cand.isEmpty()) { Toast.makeText(this, R.string.macro_group_none_add, Toast.LENGTH_SHORT).show(); return; }
+        final String[] labels = new String[cand.size()];
+        for (int i = 0; i < cand.size(); i++) {
+            String id = cand.get(i).optString("id");
+            labels[i] = MacroStore.name(cand.get(i)) + (replace && id.equals(curId) ? "  ✓" : "");
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(replace ? R.string.macro_group_replace_group : R.string.macro_group_add_group)
+                .setItems(labels, (d, w) -> {
+                    JSONObject st = new JSONObject();
+                    putSafe(st, "type", "group");
+                    putSafe(st, "group", cand.get(w).optString("id"));
+                    putSafe(st, "gap", currentGap(target, replaceIdx));
+                    insertStep(target, replaceIdx, st, persist);
+                }).setNegativeButton(R.string.macro_cancel, null).show();
+    }
+
+    private boolean wouldCycle(String target, final String self, HashSet<String> seen) {
+        if (target.equals(self)) return true;
+        if (!seen.add(target)) return false;
+        JSONObject g = MacroStore.getGroup(this, target);
+        if (g == null) return false;
+        java.util.ArrayDeque<JSONArray> q = new java.util.ArrayDeque<>();
+        JSONArray top = g.optJSONArray("steps");
+        if (top != null) q.add(top);
+        while (!q.isEmpty()) {
+            JSONArray arr = q.poll();
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject st = arr.optJSONObject(i);
+                if (st == null) continue;
+                String[] keys = {"steps", "then", "else"};
+                for (String k : keys) {
+                    JSONArray sub = st.optJSONArray(k);
+                    if (sub != null) q.add(sub);
+                }
+                if ("group".equals(st.optString("type", "macro"))
+                        && wouldCycle(st.optString("group", ""), self, seen)) return true;
+            }
+        }
+        return false;
+    }
+
+    // ---------------- 步骤编辑 ----------------
+
+    private void editStep(final JSONObject st, final List<JSONObject> list, final int idx,
+                          final Runnable persist) {
+        String type = st.optString("type", "macro");
+        if ("repeat".equals(type)) {
+            final EditText et = new EditText(this);
+            et.setInputType(InputType.TYPE_CLASS_NUMBER);
+            et.setText(String.valueOf(st.optInt("times", 3)));
+            new AlertDialog.Builder(this).setTitle(R.string.macro_group_times_title).setView(et)
+                    .setPositiveButton(R.string.macro_ok, (d, w) -> {
+                        try { putSafe(st, "times", Math.max(0, Integer.parseInt(et.getText().toString().trim()))); }
+                        catch (Throwable ignored) {}
+                        if (persist != null) persist.run();
+                        render();
+                    }).setNegativeButton(R.string.macro_cancel, null).show();
+        } else if ("cond".equals(type)) {
+            openCondDialog(st);
+        } else if ("action".equals(type)) {
+            pickAction(list, idx, persist, true, st.optString("binding", ""));
+        } else if ("group".equals(type)) {
+            pickGroup(list, idx, persist, true, st.optString("group", ""));
+        } else {
+            pickMacro(list, idx, persist, true, st.optString("macro", ""));
+        }
+    }
+
+    private void openGapDialog(final JSONObject st) {
+        final EditText et = new EditText(this);
+        et.setInputType(InputType.TYPE_CLASS_TEXT);
+        et.setText(st.optString("gap", "0"));
+        new AlertDialog.Builder(this).setTitle(R.string.macro_group_gap_title).setView(et)
+                .setPositiveButton(R.string.macro_ok, (d, w) -> {
+                    String raw = et.getText().toString().trim();
+                    if (raw.isEmpty()) raw = "0";
+                    putSafe(st, "gap", raw);
+                    render();
+                }).setNegativeButton(R.string.macro_cancel, null).show();
+    }
+
+    private void openCondDialog(final JSONObject st) {
+        final JSONObject c = st.optJSONObject("cond");
+        final String cur = c == null ? "" : c.optString("kind", "foreground");
+        final String[] kinds = {
+                getString(R.string.macro_group_cond_fg),
+                getString(R.string.macro_group_cond_orient),
+                getString(R.string.macro_group_cond_time),
+                getString(R.string.macro_group_cond_charging),
+                getString(R.string.macro_group_cond_battery),
+                getString(R.string.macro_group_cond_wifi)
+        };
+        new AlertDialog.Builder(this).setTitle(R.string.macro_group_cond_title)
+                .setItems(kinds, (d, w) -> {
+                    switch (w) {
+                        case 0: pickCondApp(st); break;
+                        case 1: pickCondOrientation(st); break;
+                        case 2: pickCondTime(st); break;
+                        case 3: pickCondCharging(st); break;
+                        case 4: pickCondBattery(st); break;
+                        case 5: pickCondWifi(st); break;
+                    }
+                }).setNegativeButton(R.string.macro_cancel, null).show();
+    }
+
+    private static int parseClock(String s) {
+        try {
+            String[] p = s.trim().split(":");
+            if (p.length != 2) return -1;
+            int h = Integer.parseInt(p[0].trim()), m = Integer.parseInt(p[1].trim());
+            if (h < 0 || h > 23 || m < 0 || m > 59) return -1;
+            return h * 60 + m;
+        } catch (Throwable t) { return -1; }
+    }
+
+    private void pickCondTime(final JSONObject st) {
+        JSONObject old = st.optJSONObject("cond");
+        boolean same = old != null && "time".equals(old.optString("kind", ""));
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(8), dp(20), 0);
+        box.addView(smallText(getString(R.string.macro_group_cond_time_from), 0xFF676D77, 12f, null));
+        final EditText fe = new EditText(this);
+        fe.setInputType(InputType.TYPE_CLASS_TEXT);
+        fe.setText(same ? old.optString("from", "08:00") : "08:00");
+        box.addView(fe);
+        box.addView(smallText(getString(R.string.macro_group_cond_time_to), 0xFF676D77, 12f, null));
+        final EditText te = new EditText(this);
+        te.setInputType(InputType.TYPE_CLASS_TEXT);
+        te.setText(same ? old.optString("to", "22:00") : "22:00");
+        box.addView(te);
+        final AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle(R.string.macro_group_cond_time_title)
+                .setView(box)
+                .setPositiveButton(R.string.macro_ok, null)
+                .setNegativeButton(R.string.macro_cancel, null).create();
+        dlg.show();
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String f = fe.getText().toString().trim();
+            String t = te.getText().toString().trim();
+            if (parseClock(f) < 0 || parseClock(t) < 0) {
+                Toast.makeText(this, R.string.macro_group_cond_time_bad, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            JSONObject nc = new JSONObject();
+            putSafe(nc, "kind", "time");
+            putSafe(nc, "from", f);
+            putSafe(nc, "to", t);
+            putSafe(st, "cond", nc);
+            dlg.dismiss();
+            render();
+        });
+    }
+
+    private void pickCondCharging(final JSONObject st) {
+        JSONObject old = st.optJSONObject("cond");
+        boolean same = old != null && "charging".equals(old.optString("kind", ""));
+        boolean cur = !same || old.optBoolean("value", true);
+        final String[] opts = {
+                getString(R.string.macro_group_cond_charging_now) + (cur ? "  ✓" : ""),
+                getString(R.string.macro_group_cond_charging_no) + (!cur ? "  ✓" : "")
+        };
+        new AlertDialog.Builder(this).setTitle(R.string.macro_group_cond_charging)
+                .setItems(opts, (d, w) -> {
+                    JSONObject nc = new JSONObject();
+                    putSafe(nc, "kind", "charging");
+                    putSafe(nc, "value", w == 0);
+                    putSafe(st, "cond", nc);
+                    render();
+                }).setNegativeButton(R.string.macro_cancel, null).show();
+    }
+
+    private void pickCondWifi(final JSONObject st) {
+        JSONObject old = st.optJSONObject("cond");
+        boolean same = old != null && "wifi".equals(old.optString("kind", ""));
+        boolean cur = !same || old.optBoolean("value", true);
+        final String[] opts = {
+                getString(R.string.macro_group_cond_wifi_on) + (cur ? "  ✓" : ""),
+                getString(R.string.macro_group_cond_wifi_off) + (!cur ? "  ✓" : "")
+        };
+        new AlertDialog.Builder(this).setTitle(R.string.macro_group_cond_wifi)
+                .setItems(opts, (d, w) -> {
+                    JSONObject nc = new JSONObject();
+                    putSafe(nc, "kind", "wifi");
+                    putSafe(nc, "value", w == 0);
+                    putSafe(st, "cond", nc);
+                    render();
+                }).setNegativeButton(R.string.macro_cancel, null).show();
+    }
+
+    private void pickCondBattery(final JSONObject st) {
+        JSONObject old = st.optJSONObject("cond");
+        boolean same = old != null && "battery".equals(old.optString("kind", ""));
+        final String curCmp = same ? old.optString("cmp", "lt") : "";
+        final int curVal = same ? old.optInt("value", 20) : 20;
+        final String[] opts = {
+                getString(R.string.macro_group_cond_battery_lt) + ("lt".equals(curCmp) ? "  ✓" : ""),
+                getString(R.string.macro_group_cond_battery_gt) + ("gt".equals(curCmp) ? "  ✓" : "")
+        };
+        new AlertDialog.Builder(this).setTitle(R.string.macro_group_cond_battery_cmp)
+                .setItems(opts, (d, w) -> {
+                    final String cmp = w == 0 ? "lt" : "gt";
+                    final EditText et = new EditText(this);
+                    et.setInputType(InputType.TYPE_CLASS_NUMBER);
+                    et.setText(String.valueOf(cmp.equals(curCmp) ? curVal : (w == 0 ? 20 : 80)));
+                    new AlertDialog.Builder(this)
+                            .setTitle(R.string.macro_group_cond_battery_title).setView(et)
+                            .setPositiveButton(R.string.macro_ok, (d2, w2) -> {
+                                int v;
+                                try { v = Integer.parseInt(et.getText().toString().trim()); }
+                                catch (Throwable t) { v = 20; }
+                                v = Math.max(1, Math.min(100, v));
+                                JSONObject nc = new JSONObject();
+                                putSafe(nc, "kind", "battery");
+                                putSafe(nc, "cmp", cmp);
+                                putSafe(nc, "value", v);
+                                putSafe(st, "cond", nc);
+                                render();
+                            }).setNegativeButton(R.string.macro_cancel, null).show();
+                }).setNegativeButton(R.string.macro_cancel, null).show();
+    }
+
+    private void pickCondOrientation(final JSONObject st) {
+        final String[] opts = {getString(R.string.macro_group_cond_landscape),
+                getString(R.string.macro_group_cond_portrait)};
+        new AlertDialog.Builder(this).setTitle(R.string.macro_group_cond_orient)
+                .setItems(opts, (d, w) -> {
+                    JSONObject c = new JSONObject();
+                    putSafe(c, "kind", "orientation");
+                    putSafe(c, "value", w == 0 ? "landscape" : "portrait");
+                    putSafe(st, "cond", c);
+                    render();
+                }).setNegativeButton(R.string.macro_cancel, null).show();
+    }
+
+    private void pickCondApp(final JSONObject st) {
+        final List<AppListCache.Entry> apps = FloatBallService.loadLaunchableApps(this);
+        if (apps.isEmpty()) { Toast.makeText(this, R.string.panel_no_apps, Toast.LENGTH_SHORT).show(); return; }
+        final String[] labels = new String[apps.size()];
+        for (int i = 0; i < apps.size(); i++) labels[i] = apps.get(i).label;
+        new AlertDialog.Builder(this).setTitle(R.string.macro_group_cond_pick_app)
+                .setItems(labels, (d, w) -> {
+                    JSONObject c = new JSONObject();
+                    putSafe(c, "kind", "foreground");
+                    putSafe(c, "pkg", apps.get(w).pkg);
+                    putSafe(st, "cond", c);
+                    render();
+                }).setNegativeButton(R.string.macro_cancel, null).show();
+    }
+
+    // ---------------- #47 运行日志 ----------------
+
+    private void showRunLog() {
+        if (groupId == null) {
+            Toast.makeText(this, R.string.macro_log_none, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        JSONObject log = MacroPlayer.getLastRunLog(this, groupId);
+        if (log == null) {
+            Toast.makeText(this, R.string.macro_log_none, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.macro_log_title)
+                .setMessage(formatRunLog(log))
+                .setPositiveButton(R.string.macro_ok, null)
+                .show();
+    }
+
+    private String formatRunLog(JSONObject log) {
+        StringBuilder sb = new StringBuilder();
+        long dur = log.optLong("dur", 0);
+        String result = log.optString("result", "done");
+        String resText;
+        if ("stopped".equals(result)) resText = getString(R.string.macro_log_res_stopped);
+        else if ("aborted".equals(result)) resText = getString(R.string.macro_log_res_aborted);
+        else resText = getString(R.string.macro_log_res_done);
+        String time = new java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.getDefault())
+                .format(new java.util.Date(log.optLong("at", 0)));
+        sb.append(getString(R.string.macro_log_header, time, resText,
+                formatRunMs(dur), log.optInt("passes", 1)));
+        sb.append("\n\n");
+        JSONArray arr = log.optJSONArray("steps");
+        if (arr != null) {
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject e = arr.optJSONObject(i);
+                if (e == null) continue;
+                String s = e.optString("s", "ok");
+                if ("mark".equals(s)) {
+                    sb.append("── ").append(e.optString("t", "")).append(" ──\n");
+                    continue;
+                }
+                int d = Math.max(0, Math.min(6, e.optInt("d", 0)));
+                for (int k = 0; k < d; k++) sb.append("    ");
+                sb.append("ok".equals(s) ? "✓ " : ("skip".equals(s) ? "↷ " : "✗ "));
+                sb.append(e.optString("t", ""));
+                sb.append("  ");
+                sb.append(formatRunMs(e.optLong("ms", 0)));
+                String note = e.optString("note", "");
+                if (!note.isEmpty()) sb.append("  · ").append(note);
+                sb.append("\n");
+            }
+        }
+        if (log.optBoolean("truncated", false)) {
+            sb.append("\n").append(getString(R.string.macro_log_truncated));
+        }
+        return sb.toString();
+    }
+
+    private String formatRunMs(long ms) {
+        if (ms >= 1000) return String.format(java.util.Locale.getDefault(), "%.1fs", ms / 1000f);
+        return ms + "ms";
+    }
+
+    private void openLoopDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(8), dp(20), 0);
+        final EditText rep = new EditText(this);
+        rep.setInputType(InputType.TYPE_CLASS_NUMBER);
+        rep.setHint(R.string.macro_play_count);
+        rep.setText(String.valueOf(repeat));
+        final EditText iv = new EditText(this);
+        iv.setInputType(InputType.TYPE_CLASS_NUMBER);
+        iv.setHint(R.string.macro_interval_ms);
+        iv.setText(String.valueOf(interval));
+        box.addView(rep); box.addView(iv);
+        // #47 失败处理（只在组合里生效；单宏没有「步骤」概念）
+        TextView failTitle = smallText(getString(R.string.macro_group_fail_mode), 0xFF676D77, 12f, null);
+        failTitle.setPadding(dp(4), dp(14), dp(4), dp(2));
+        box.addView(failTitle);
+        final android.widget.RadioGroup rg = new android.widget.RadioGroup(this);
+        final android.widget.RadioButton rbSkip = new android.widget.RadioButton(this);
+        rbSkip.setId(1);
+        rbSkip.setText(R.string.macro_group_fail_skip);
+        rbSkip.setTextSize(13f);
+        rg.addView(rbSkip);
+        final android.widget.RadioButton rbAbort = new android.widget.RadioButton(this);
+        rbAbort.setId(2);
+        rbAbort.setText(R.string.macro_group_fail_abort);
+        rbAbort.setTextSize(13f);
+        rg.addView(rbAbort);
+        rg.check("abort".equals(failMode) ? 2 : 1);
+        box.addView(rg);
+        new AlertDialog.Builder(this).setTitle(R.string.macro_group_loop_title).setView(box)
+                .setPositiveButton(R.string.macro_ok, (d, w) -> {
+                    try { repeat = Math.max(0, Integer.parseInt(rep.getText().toString().trim())); } catch (Throwable ignored) {}
+                    try { interval = Math.max(0, Long.parseLong(iv.getText().toString().trim())); } catch (Throwable ignored) {}
+                    failMode = rg.getCheckedRadioButtonId() == 2 ? "abort" : "skip";
+                    updateLoopLabel();
+                }).setNegativeButton(R.string.macro_cancel, null).show();
+    }
+
+    private void updateLoopLabel() {
+        loopBtn.setText(getString(R.string.macro_group_loop,
+                repeat == 0 ? getString(R.string.macro_row_infinite) : (repeat + " 次"), interval));
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        updateLoopLabel();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        // 退出即保存（新建或编辑），不另设保存按钮；空的新建组合不落盘
+        try {
+            String nm = nameEt.getText().toString().trim();
+            if (groupId == null && steps.isEmpty() && nm.isEmpty()) return;
+            if (groupId == null) groupId = "g" + System.currentTimeMillis();
+            JSONObject g = new JSONObject();
+            putSafe(g, "id", groupId);
             String name = nameEt.getText().toString().trim();
             if (name.isEmpty()) name = "组合 " + (MacroStore.listGroups(this).size() + 1);
-            int repeat = 1;
-            try { repeat = Math.max(0, Integer.parseInt(repeatEt.getText().toString().trim())); } catch (Throwable ignored) {}
-            long interval = 300;
-            try { interval = Math.max(0, Long.parseLong(intervalEt.getText().toString().trim())); } catch (Throwable ignored) {}
-            JSONObject g = new JSONObject();
-            boolean isNew = groupId == null;
-            if (isNew) groupId = "g" + System.currentTimeMillis();
-            g.put("id", groupId);
-            g.put("name", name);
-            g.put("repeat", repeat);
-            g.put("interval", interval);
-            JSONArray arr = new JSONArray();
-            for (JSONObject st : steps) arr.put(st);
-            g.put("steps", arr);
-            if (isNew) MacroStore.addGroup(this, g);
+            putSafe(g, "name", name);
+            putSafe(g, "repeat", repeat);
+            putSafe(g, "interval", interval);
+            putSafe(g, "failMode", failMode);
+            putSafe(g, "steps", toArray(steps));
+            if (MacroStore.getGroup(this, groupId) == null) MacroStore.addGroup(this, g);
             else MacroStore.updateGroup(this, g);
-            finish();
-        } catch (Throwable t) {
-            Toast.makeText(this, String.valueOf(t.getMessage()), Toast.LENGTH_LONG).show();
-        }
+        } catch (Throwable ignored) {}
     }
 }

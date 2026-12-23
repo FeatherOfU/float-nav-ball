@@ -1,0 +1,88 @@
+package top.saymzx.floatnavball;
+
+import android.content.Context;
+
+import org.json.JSONObject;
+
+/** 组合步骤的文字描述：编辑页和回放反馈共用同一套文案。 */
+public final class MacroFormat {
+
+    private MacroFormat() {}
+
+    /** 条件描述：判断 · 前台应用 = 微信 / 判断 · 屏幕方向 = 横屏 ……；空条件返回「未设置」。 */
+    public static String cond(Context ctx, JSONObject c) {
+        if (c == null) return ctx.getString(R.string.macro_group_cond_unset);
+        try {
+            String kind = c.optString("kind", "foreground");
+            if ("orientation".equals(kind)) {
+                String v = "landscape".equals(c.optString("value", ""))
+                        ? ctx.getString(R.string.macro_group_cond_landscape)
+                        : ctx.getString(R.string.macro_group_cond_portrait);
+                return ctx.getString(R.string.macro_group_cond_desc_orient, v);
+            }
+            if ("time".equals(kind)) {
+                return ctx.getString(R.string.macro_group_cond_desc_time,
+                        c.optString("from", "08:00"), c.optString("to", "22:00"));
+            }
+            if ("charging".equals(kind)) {
+                return ctx.getString(R.string.macro_group_cond_desc_charging,
+                        ctx.getString(c.optBoolean("value", true)
+                                ? R.string.macro_group_cond_charging_now
+                                : R.string.macro_group_cond_charging_no));
+            }
+            if ("battery".equals(kind)) {
+                return ctx.getString(R.string.macro_group_cond_desc_battery,
+                        ctx.getString("lt".equals(c.optString("cmp", "lt"))
+                                ? R.string.macro_group_cond_battery_lt
+                                : R.string.macro_group_cond_battery_gt),
+                        c.optInt("value", 20));
+            }
+            if ("wifi".equals(kind)) {
+                return ctx.getString(R.string.macro_group_cond_desc_wifi,
+                        ctx.getString(c.optBoolean("value", true)
+                                ? R.string.macro_group_cond_wifi_on
+                                : R.string.macro_group_cond_wifi_off));
+            }
+            String pkg = c.optString("pkg", "");
+            String label = pkg;
+            if (!pkg.isEmpty()) {
+                try {
+                    label = String.valueOf(ctx.getPackageManager().getApplicationLabel(
+                            ctx.getPackageManager().getApplicationInfo(pkg, 0)));
+                } catch (Throwable ignored) {}
+            }
+            return ctx.getString(R.string.macro_group_cond_desc_fg,
+                    label.isEmpty() ? ctx.getString(R.string.macro_group_cond_unset) : label);
+        } catch (Throwable t) {
+            return ctx.getString(R.string.macro_group_cond_title);
+        }
+    }
+
+    /** 步骤名（回放气泡 / 运行日志用）：宏：xxx / 动作：xxx / 组合：xxx / 重复执行 ×3 / 判断 · … */
+    public static String stepLabel(Context ctx, JSONObject st) {
+        String type = st.optString("type", "macro");
+        try {
+            if ("action".equals(type)) {
+                return ctx.getString(R.string.macro_group_step_action,
+                        ActionRegistry.name(ctx, st.optString("binding", "")));
+            }
+            if ("group".equals(type)) {
+                JSONObject g = MacroStore.getGroup(ctx, st.optString("group", ""));
+                return ctx.getString(R.string.macro_group_step_group,
+                        g == null ? ctx.getString(R.string.macro_group_deleted_group) : MacroStore.name(g));
+            }
+            if ("repeat".equals(type)) {
+                int t = st.optInt("times", 3);
+                return ctx.getString(R.string.macro_group_repeat_title) + " × " + (t == 0 ? "∞" : t);
+            }
+            if ("cond".equals(type)) {
+                return cond(ctx, st.optJSONObject("cond"));
+            }
+            JSONObject m = MacroStore.get(ctx, st.optString("macro", ""));
+            return ctx.getString(R.string.macro_group_step_macro,
+                    m == null ? ctx.getString(R.string.macro_group_deleted_macro) : MacroStore.name(m));
+        } catch (Throwable t) {
+            return type;
+        }
+    }
+}
