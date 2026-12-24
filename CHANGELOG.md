@@ -2,6 +2,16 @@
 
 悬浮导航球 FloatNavBall 的全部版本变更。格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循语义化版本。
 
+## [1.8.8] — 2026-12-24
+
+### 新增
+- 通知栏常驻通知新增「重新显示悬浮球」动作：悬浮球不见了时，点通知本体（或展开通知后点这个按钮）就能把球重新显示出来，不用先进主页。
+
+### 修复
+- 修复在 ColorOS 等国产 ROM 上，从最近任务划掉 App 卡片后悬浮球消失、常驻通知还在、必须进主页才恢复的问题。现在划掉卡片后会自动把悬浮球服务重新拉起并显示球：onTaskRemoved 里当场重试 + AlarmManager + JobScheduler 多层兜底（一条被 ROM 拦了还有下一条），无障碍服务被系统重新绑定时也会补拉，服务被销毁时也会延时重启。
+
+[1.8.8]: https://github.com/FeatherOfU/float-nav-ball/compare/v1.8.7...v1.8.8
+
 ## [1.8.7] — 2026-12-23
 
 ### 新增

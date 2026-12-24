@@ -109,6 +109,11 @@ public class FloatBallService extends Service
     public static final String ACTION_MACRO_HIDE = "top.saymzx.floatnavball.MACRO_HIDE";
     public static final String ACTION_MACRO_SHOW = "top.saymzx.floatnavball.MACRO_SHOW";
     public static final String ACTION_MACRO_CTL = "top.saymzx.floatnavball.MACRO_CTL";
+    // 通知栏「重新显示悬浮球」动作：把球重新显示出来（不用回主页）
+    public static final String ACTION_SHOW_BALL = "top.saymzx.floatnavball.action.SHOW_BALL";
+    // 定时/Job 兜底拉起用：服务其实还活着时收到它直接忽略，避免重复 showBall
+    public static final String ACTION_RESTART_SERVICE = "top.saymzx.floatnavball.action.RESTART_SERVICE";
+    private static final int JOB_RESTART_ID = 1001;
     public static final String EXTRA_PREVIEW_KIND = "preview_kind";
 
     // 拖滑条时的真实元素预览：临时把已有元素显示到原位并设为非触摸，松手恢复
@@ -392,6 +397,7 @@ public class FloatBallService extends Service
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        boolean wasRunning = running;
         running = true;
 
         // 设置页滑条拖动时：把真实元素显示到原位（非触摸），松手恢复
@@ -428,6 +434,23 @@ public class FloatBallService extends Service
             showMacroControl();
             return START_STICKY;
         }
+        if (intent != null && ACTION_SHOW_BALL.equals(intent.getAction())) {
+            // 通知栏「重新显示悬浮球」：若功能是开着的，接着走下面的正常启动流程
+            // （startForeground + showBall(true)）。这样服务/进程刚被系统重建时也能恢复成前台服务，
+            // 而不只是把球画出来却没有前台通知。
+            if (!Prefs.isEnabled(this)) return START_STICKY;
+        }
+        if (intent != null && ACTION_RESTART_SERVICE.equals(intent.getAction())) {
+            if (!Prefs.isEnabled(this)) return START_STICKY;
+        }
+        // 服务其实一直活着（running=true）但划卡片后球看不见：光"跳过后台启动流程"没用，
+        // 要当场把球重新显示出来。用 showBall(false) 不走淡入动画，避免动画没跑完球还是 alpha=0。
+        if (wasRunning && intent != null
+                && (ACTION_RESTART_SERVICE.equals(intent.getAction())
+                        || ACTION_SHOW_BALL.equals(intent.getAction()))) {
+            showBall(false);
+            return START_STICKY;
+        }
 
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(NOTIF_ID, buildNotification(),
@@ -446,7 +469,12 @@ public class FloatBallService extends Service
         prefs.registerOnSharedPreferenceChangeListener(selfListener);
 
         if (Prefs.isEnabled(this)) {
-            showBall(true);
+            // 兜底重启/重新显示这类动作：服务是刚被系统重建的（wasRunning=false），不走淡入动画，
+            // 免得进程刚起来又被冻住、alpha 卡在 0 球看不见
+            boolean noAnim = intent != null
+                    && (ACTION_RESTART_SERVICE.equals(intent.getAction())
+                            || ACTION_SHOW_BALL.equals(intent.getAction()));
+            showBall(!noAnim);
             refreshShakeSensor();
         } else {
             removeBall();
@@ -455,8 +483,107 @@ public class FloatBallService extends Service
         return START_STICKY;
     }
 
+    /**
+     * 用户在最近任务里划掉 App 卡片时（ColorOS 等国产 ROM 会连进程一起杀）。
+     * 只靠 AlarmManager 在部分 ROM 上会被一起清掉/拦下（实测 ColorOS 划卡片后球没回来），
+     * 所以这里叠三层兜底：
+     *  ① 当场再 startForegroundService 一次（任务刚被移除，这一下还来得及）；
+     *  ② AlarmManager 300ms 后拉起（原方案）；
+     *  ③ JobScheduler 作业（系统作业调度，Alarm 被清时还能把服务叫起来）。
+     * 另外无障碍服务被系统重新绑定时（NavBallAccessibilityService.onServiceConnected）也会补拉一次。
+     * START_STICKY 只在系统内存压力回收后自动重建，管不了这种「用户主动移除任务」。
+     */
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        tryRestartForeground();
+        scheduleAlarmRestart();
+        scheduleJobRestart();
+        super.onTaskRemoved(rootIntent);
+    }
+
+    /** 兜底重启①：当场再拉一次前台服务（服务还在跑时 onStartCommand 走一遍是幂等的）。 */
+    private void tryRestartForeground() {
+        try {
+            if (!Prefs.isEnabled(this) || !Settings.canDrawOverlays(this)) return;
+            Intent i = new Intent(this, FloatBallService.class);
+            i.setAction(ACTION_RESTART_SERVICE);
+            ContextCompat.startForegroundService(this, i);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 兜底重启②：AlarmManager 延时 300ms 重拉服务。 */
+    private void scheduleAlarmRestart() {
+        try {
+            Intent restart = new Intent(getApplicationContext(), FloatBallService.class);
+            restart.setAction(ACTION_RESTART_SERVICE);
+            PendingIntent pi;
+            if (Build.VERSION.SDK_INT >= 26) {
+                // Android 8+ 后台不允许 startService（服务会被拒），而 onStartCommand 里马上会
+                // startForeground，所以用 getForegroundService 拉起。
+                pi = PendingIntent.getForegroundService(getApplicationContext(), 0, restart,
+                        PendingIntent.FLAG_ONE_SHOT | PendingIntent.FLAG_IMMUTABLE);
+            } else {
+                pi = PendingIntent.getService(getApplicationContext(), 0, restart,
+                        PendingIntent.FLAG_ONE_SHOT | PendingIntent.FLAG_IMMUTABLE);
+            }
+            android.app.AlarmManager am =
+                    (android.app.AlarmManager) getSystemService(ALARM_SERVICE);
+            if (am != null) {
+                am.set(android.app.AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                        android.os.SystemClock.elapsedRealtime() + 300L, pi);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 兜底重启③：JobScheduler 作业，Alarm 被 ROM 清掉/拦截时还能由系统把服务叫起来。 */
+    private void scheduleJobRestart() {
+        try {
+            android.app.job.JobScheduler js =
+                    (android.app.job.JobScheduler) getSystemService(JOB_SCHEDULER_SERVICE);
+            if (js == null) return;
+            android.content.ComponentName cn = new android.content.ComponentName(
+                    getApplicationContext(), RestartJobService.class);
+            android.app.job.JobInfo info = new android.app.job.JobInfo.Builder(JOB_RESTART_ID, cn)
+                    .setMinimumLatency(300L)
+                    .setOverrideDeadline(3000L)
+                    .build();
+            js.schedule(info);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** JobScheduler 兜底用的 JobService：把悬浮球服务重新拉起来。 */
+    public static class RestartJobService extends android.app.job.JobService {
+        @Override
+        public boolean onStartJob(android.app.job.JobParameters params) {
+            try {
+                Context ctx = getApplicationContext();
+                // 不管服务是不是还活着都发一次：活着时 onStartCommand 会直接 showBall(false) 把球显示出来，
+                // 不活着时走完整启动流程。isRunning 曾经为 true 但球不见了，所以不能再"活着就跳过"。
+                if (Prefs.isEnabled(ctx) && Settings.canDrawOverlays(ctx)) {
+                    Intent i = new Intent(ctx, FloatBallService.class);
+                    i.setAction(ACTION_RESTART_SERVICE);
+                    ContextCompat.startForegroundService(ctx, i);
+                }
+            } catch (Throwable ignored) {
+            }
+            jobFinished(params, false);
+            return false;
+        }
+
+        @Override
+        public boolean onStopJob(android.app.job.JobParameters params) {
+            return false;
+        }
+    }
+
     @Override
     public void onDestroy() {
+        // 双保险：服务被销毁但功能还开着（不是用户关开关/没权限）→ 过一会儿再拉回来。
+        // 用户关开关会先把 Prefs 的 enabled 置 false，停用时这里不会误重启。
+        boolean shouldRestart = Prefs.isEnabled(this) && Settings.canDrawOverlays(this);
         running = false;
         hideMacroControl();
         autoHideHandler.removeCallbacks(autoHideRunnable);
@@ -490,6 +617,11 @@ public class FloatBallService extends Service
         removeBall();
         longPressHandler.removeCallbacks(longPressRunnable);
         super.onDestroy();
+        if (shouldRestart) {
+            // 服务被回收/停掉但用户还开着悬浮球：用同一套延时兜底再拉回来
+            scheduleAlarmRestart();
+            scheduleJobRestart();
+        }
     }
 
     @Override
@@ -4097,15 +4229,18 @@ public class FloatBallService extends Service
     }
 
     private Notification buildNotification() {
-        Intent intent = new Intent(this, MainActivity.class);
-        intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-        PendingIntent pi = PendingIntent.getActivity(this, 0, intent,
+        // 通知栏快捷动作：重新显示悬浮球（球没了时不用点进主页，一键把服务重新拉起来）
+        Intent showIntent = new Intent(this, FloatBallService.class);
+        showIntent.setAction(ACTION_SHOW_BALL);
+        PendingIntent showPi = PendingIntent.getService(this, 1, showIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         return new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(getString(R.string.notif_title))
                 .setContentText(getString(R.string.notif_text))
-                .setContentIntent(pi)
+                // 点通知本体也直接重新显示悬浮球（原来点本体是进主页；展开后的动作按钮同样保留）
+                .setContentIntent(showPi)
+                .addAction(0, "重新显示悬浮球", showPi)
                 .setOngoing(true)
                 .setPriority(NotificationCompat.PRIORITY_LOW)
                 .build();

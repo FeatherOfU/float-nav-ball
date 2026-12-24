@@ -29,6 +29,16 @@ public class NavBallAccessibilityService extends AccessibilityService {
     protected void onServiceConnected() {
         super.onServiceConnected();
         instance = this;
+        // 划掉任务卡片后进程被杀，系统会重新绑定无障碍服务（它由系统托管、会被拉起来）。
+        // 这时如果悬浮球还开着但 FloatBallService 没在跑，就把球补拉回来（自动恢复的一条兜底路径）。
+        try {
+            if (Prefs.isEnabled(this) && !FloatBallService.isRunning()
+                    && android.provider.Settings.canDrawOverlays(this)) {
+                androidx.core.content.ContextCompat.startForegroundService(this,
+                        new android.content.Intent(this, FloatBallService.class));
+            }
+        } catch (Throwable ignored) {
+        }
     }
 
     @Override
