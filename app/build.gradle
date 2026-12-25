@@ -30,7 +30,7 @@ android {
 
     buildTypes {
         debug {
-            // 榛樿 debug 绛惧悕锛屼究浜庡揩閫熸祴璇?
+            // 姒涙顓?debug 缁涙儳鎮曢敍灞肩┒娴滃骸鎻╅柅鐔哥ゴ鐠?
             applicationIdSuffix ".debug"
             versionNameSuffix "-debug"
         }
@@ -60,7 +60,7 @@ dependencies {
     implementation 'com.google.android.material:material:1.13.0'
     implementation 'androidx.constraintlayout:constraintlayout:2.1.0'
     implementation 'androidx.cardview:cardview:1.0.0'
-    // Shizuku：无感录屏（shell screenrecord），离线缓存已有 13.1.5
+    // Shizuku锛氭棤鎰熷綍灞忥紙shell screenrecord锛夛紝绂荤嚎缂撳瓨宸叉湁 13.1.5
     implementation 'dev.rikka.shizuku:api:13.1.5'
     implementation 'dev.rikka.shizuku:provider:13.1.5'
 }

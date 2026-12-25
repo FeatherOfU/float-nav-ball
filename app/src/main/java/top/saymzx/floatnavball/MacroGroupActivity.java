@@ -1,5 +1,6 @@
 package top.saymzx.floatnavball;
 
+import top.saymzx.floatnavball.view.SoftShadowFrameLayout;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.graphics.drawable.GradientDrawable;
@@ -76,6 +77,21 @@ public class MacroGroupActivity extends AppCompatActivity {
         bg.setCornerRadius(dp(1) * radiusDp);
         if (strokeColor != 0) bg.setStroke(Math.max(1, dp(1)), strokeColor);
         return bg;
+    }
+
+    /** 给卡片套均匀淡阴影容器：padding 10dp 给光晕留空间，负 margin 抵消保持原宽原间距。 */
+    private top.saymzx.floatnavball.view.SoftShadowFrameLayout shadowWrap(View v) {
+        top.saymzx.floatnavball.view.SoftShadowFrameLayout w =
+                new top.saymzx.floatnavball.view.SoftShadowFrameLayout(this);
+        w.setPadding(dp(10), dp(10), dp(10), dp(10));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(-dp(10), -dp(10), -dp(10), -dp(10));
+        w.setLayoutParams(lp);
+        w.addView(v, new android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT));
+        return w;
     }
 
     private void exitSelecting() {
@@ -171,7 +187,7 @@ public class MacroGroupActivity extends AppCompatActivity {
         t.setTextSize(15f);
         t.setTextColor(0xFF676D77);
         box.addView(t);
-        return box;
+        return shadowWrap(box);
     }
 
     private View buildRow(final JSONObject g) {
@@ -183,8 +199,10 @@ public class MacroGroupActivity extends AppCompatActivity {
         box.setBackground(roundBg(sel ? 0xFFE3E7EC : 0xFFFFFFFF, 18, sel ? 0xFF56606E : 0xFFE9EBEF));
         LinearLayout.LayoutParams boxLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        boxLp.bottomMargin = dp(12);
-        box.setLayoutParams(boxLp);
+        SoftShadowFrameLayout wrap = shadowWrap(box);
+        // 间距保持原 12dp：padB+mB+mT+padT = 10+2-10+10 = 12；首行对齐：marginT -10
+        ((LinearLayout.LayoutParams) wrap.getLayoutParams())
+                .setMargins(-dp(10), -dp(10), -dp(10), dp(2));
 
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL);
@@ -253,7 +271,7 @@ public class MacroGroupActivity extends AppCompatActivity {
                 refresh();
             }
         });
-        return box;
+        return wrap;
     }
 
     private android.widget.ImageView iconBtn(String key, int color, View.OnClickListener click) {

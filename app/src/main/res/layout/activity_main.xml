@@ -1,19 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<ScrollView android:clipChildren="false" android:clipToPadding="false" xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/background"
     android:fillViewport="true">
 
-    <LinearLayout
+    <LinearLayout android:clipChildren="false" android:clipToPadding="false"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:padding="20dp">
 
         <!-- 头部：实时预览球 + 标题 -->
-        <LinearLayout
+        <LinearLayout android:clipChildren="false" android:clipToPadding="false"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
@@ -26,7 +26,7 @@
                 android:layout_height="72dp"
                 android:elevation="2dp" />
 
-            <LinearLayout
+            <LinearLayout android:clipChildren="false" android:clipToPadding="false"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="16dp"
@@ -52,23 +52,32 @@
         </LinearLayout>
 
         <!-- 权限卡片（上移到第一位） -->
+        <top.saymzx.floatnavball.view.SoftShadowFrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="-10dp"
+            android:layout_marginTop="4dp"
+            android:layout_marginEnd="-10dp"
+            android:layout_marginBottom="-10dp"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:padding="10dp">
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
             app:cardBackgroundColor="@color/card_bg"
             app:cardCornerRadius="18dp"
             app:cardElevation="0dp"
             app:strokeWidth="1dp"
             app:strokeColor="@color/card_stroke">
 
-            <LinearLayout
+            <LinearLayout android:clipChildren="false" android:clipToPadding="false"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:padding="16dp">
 
-                <LinearLayout
+                <LinearLayout android:clipChildren="false" android:clipToPadding="false"
                     android:id="@+id/headerPermissions"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -101,20 +110,20 @@
                         android:textSize="20sp" />
                 </LinearLayout>
 
-                <LinearLayout
+                <LinearLayout android:clipChildren="false" android:clipToPadding="false"
                     android:id="@+id/contentPermissions"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical">
 
-                    <LinearLayout
+                    <LinearLayout android:clipChildren="false" android:clipToPadding="false"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
                         android:gravity="center_vertical"
                         android:orientation="horizontal">
 
-                        <LinearLayout
+                        <LinearLayout android:clipChildren="false" android:clipToPadding="false"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
@@ -142,14 +151,14 @@
                             android:text="@string/btn_authorize" />
                     </LinearLayout>
 
-                    <LinearLayout
+                    <LinearLayout android:clipChildren="false" android:clipToPadding="false"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="14dp"
                         android:gravity="center_vertical"
                         android:orientation="horizontal">
 
-                        <LinearLayout
+                        <LinearLayout android:clipChildren="false" android:clipToPadding="false"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
@@ -179,25 +188,35 @@
                 </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
+        </top.saymzx.floatnavball.view.SoftShadowFrameLayout>
 
         <!-- 悬浮球设置卡片 -->
+        <top.saymzx.floatnavball.view.SoftShadowFrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="-10dp"
+            android:layout_marginTop="4dp"
+            android:layout_marginEnd="-10dp"
+            android:layout_marginBottom="-10dp"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:padding="10dp">
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
             app:cardBackgroundColor="@color/card_bg"
             app:cardCornerRadius="18dp"
             app:cardElevation="0dp"
             app:strokeWidth="1dp"
             app:strokeColor="@color/card_stroke">
 
-            <LinearLayout
+            <LinearLayout android:clipChildren="false" android:clipToPadding="false"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:padding="16dp">
 
-                <LinearLayout
+                <LinearLayout android:clipChildren="false" android:clipToPadding="false"
                     android:id="@+id/headerBall"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -222,7 +241,7 @@
                         android:textSize="20sp" />
                 </LinearLayout>
 
-                <LinearLayout
+                <LinearLayout android:clipChildren="false" android:clipToPadding="false"
                     android:id="@+id/contentBall"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -244,7 +263,7 @@
                         android:layout_marginTop="18dp"
                         android:text="@string/nav_mode_label" />
 
-                    <LinearLayout
+                    <LinearLayout android:clipChildren="false" android:clipToPadding="false"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
@@ -297,7 +316,7 @@
                         android:layout_marginTop="18dp"
                         android:text="@string/left_edge_behavior" />
 
-                    <LinearLayout
+                    <LinearLayout android:clipChildren="false" android:clipToPadding="false"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
@@ -326,7 +345,7 @@
                         android:layout_marginTop="12dp"
                         android:text="@string/right_edge_behavior" />
 
-                    <LinearLayout
+                    <LinearLayout android:clipChildren="false" android:clipToPadding="false"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
@@ -350,25 +369,35 @@
                 </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
+        </top.saymzx.floatnavball.view.SoftShadowFrameLayout>
 
         <!-- 导航设置卡片：随模式变形（菜单组 / 手势组） -->
+        <top.saymzx.floatnavball.view.SoftShadowFrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="-10dp"
+            android:layout_marginTop="4dp"
+            android:layout_marginEnd="-10dp"
+            android:layout_marginBottom="-10dp"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:padding="10dp">
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
             app:cardBackgroundColor="@color/card_bg"
             app:cardCornerRadius="18dp"
             app:cardElevation="0dp"
             app:strokeWidth="1dp"
             app:strokeColor="@color/card_stroke">
 
-            <LinearLayout
+            <LinearLayout android:clipChildren="false" android:clipToPadding="false"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:padding="16dp">
 
-                <LinearLayout
+                <LinearLayout android:clipChildren="false" android:clipToPadding="false"
                     android:id="@+id/headerNav"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -394,14 +423,14 @@
                         android:textSize="20sp" />
                 </LinearLayout>
 
-                <LinearLayout
+                <LinearLayout android:clipChildren="false" android:clipToPadding="false"
                     android:id="@+id/contentNav"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical">
 
                     <!-- 菜单模式组 -->
-                    <LinearLayout
+                    <LinearLayout android:clipChildren="false" android:clipToPadding="false"
                         android:id="@+id/navMenuGroup"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -429,7 +458,7 @@
                     </LinearLayout>
 
                     <!-- 手势模式组 -->
-                    <LinearLayout
+                    <LinearLayout android:clipChildren="false" android:clipToPadding="false"
                         android:id="@+id/navGestureGroup"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -453,25 +482,35 @@
                 </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
+        </top.saymzx.floatnavball.view.SoftShadowFrameLayout>
 
         <!-- 召回点设置卡片 -->
+        <top.saymzx.floatnavball.view.SoftShadowFrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="-10dp"
+            android:layout_marginTop="4dp"
+            android:layout_marginEnd="-10dp"
+            android:layout_marginBottom="-10dp"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:padding="10dp">
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
             app:cardBackgroundColor="@color/card_bg"
             app:cardCornerRadius="18dp"
             app:cardElevation="0dp"
             app:strokeWidth="1dp"
             app:strokeColor="@color/card_stroke">
 
-            <LinearLayout
+            <LinearLayout android:clipChildren="false" android:clipToPadding="false"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:padding="16dp">
 
-                <LinearLayout
+                <LinearLayout android:clipChildren="false" android:clipToPadding="false"
                     android:id="@+id/headerRecall"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -496,7 +535,7 @@
                         android:textSize="20sp" />
                 </LinearLayout>
 
-                <LinearLayout
+                <LinearLayout android:clipChildren="false" android:clipToPadding="false"
                     android:id="@+id/contentRecall"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -529,25 +568,35 @@
                 </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
+        </top.saymzx.floatnavball.view.SoftShadowFrameLayout>
 
         <!-- 侧面板卡片 -->
+        <top.saymzx.floatnavball.view.SoftShadowFrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="-10dp"
+            android:layout_marginTop="4dp"
+            android:layout_marginEnd="-10dp"
+            android:layout_marginBottom="-10dp"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:padding="10dp">
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
             app:cardBackgroundColor="@color/card_bg"
             app:cardCornerRadius="18dp"
             app:cardElevation="0dp"
             app:strokeWidth="1dp"
             app:strokeColor="@color/card_stroke">
 
-            <LinearLayout
+            <LinearLayout android:clipChildren="false" android:clipToPadding="false"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:padding="16dp">
 
-                <LinearLayout
+                <LinearLayout android:clipChildren="false" android:clipToPadding="false"
                     android:id="@+id/headerPanel"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -572,7 +621,7 @@
                         android:textSize="20sp" />
                 </LinearLayout>
 
-                <LinearLayout
+                <LinearLayout android:clipChildren="false" android:clipToPadding="false"
                     android:id="@+id/contentPanel"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -634,7 +683,7 @@
                         android:layout_height="wrap_content" />
 
                     <!-- 面板布局与快捷选项入口 -->
-                    <LinearLayout
+                    <LinearLayout android:clipChildren="false" android:clipToPadding="false"
                         android:id="@+id/rowPanelLayout"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -647,7 +696,7 @@
                         android:background="@drawable/setting_row_bg"
                         android:padding="12dp">
 
-                        <LinearLayout
+                        <LinearLayout android:clipChildren="false" android:clipToPadding="false"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
@@ -678,12 +727,22 @@
                 </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
+        </top.saymzx.floatnavball.view.SoftShadowFrameLayout>
 
         <!-- 使用说明卡片 -->
+        <top.saymzx.floatnavball.view.SoftShadowFrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="-10dp"
+            android:layout_marginTop="6dp"
+            android:layout_marginEnd="-10dp"
+            android:layout_marginBottom="-10dp"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:padding="10dp">
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
             android:layout_marginBottom="8dp"
             app:cardBackgroundColor="@color/card_bg"
             app:cardCornerRadius="18dp"
@@ -691,13 +750,13 @@
             app:strokeWidth="1dp"
             app:strokeColor="@color/card_stroke">
 
-            <LinearLayout
+            <LinearLayout android:clipChildren="false" android:clipToPadding="false"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:padding="16dp">
 
-                <LinearLayout
+                <LinearLayout android:clipChildren="false" android:clipToPadding="false"
                     android:id="@+id/headerUsage"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -722,7 +781,7 @@
                         android:textSize="20sp" />
                 </LinearLayout>
 
-                <LinearLayout
+                <LinearLayout android:clipChildren="false" android:clipToPadding="false"
                     android:id="@+id/contentUsage"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -740,25 +799,35 @@
                 </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
+        </top.saymzx.floatnavball.view.SoftShadowFrameLayout>
 
         <!-- 更多功能：外观 / 实验室 / 关于合并为一张卡 -->
+        <top.saymzx.floatnavball.view.SoftShadowFrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="-10dp"
+            android:layout_marginTop="4dp"
+            android:layout_marginEnd="-10dp"
+            android:layout_marginBottom="-10dp"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:padding="10dp">
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
             app:cardBackgroundColor="@color/card_bg"
             app:cardCornerRadius="18dp"
             app:cardElevation="0dp"
             app:strokeWidth="1dp"
             app:strokeColor="@color/card_stroke">
 
-            <LinearLayout
+            <LinearLayout android:clipChildren="false" android:clipToPadding="false"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:padding="16dp">
 
-                <LinearLayout
+                <LinearLayout android:clipChildren="false" android:clipToPadding="false"
                     android:id="@+id/rowAppearance"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -767,7 +836,7 @@
                     android:clickable="true"
                     android:foreground="@drawable/card_header_ripple">
 
-                    <LinearLayout
+                    <LinearLayout android:clipChildren="false" android:clipToPadding="false"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
@@ -800,7 +869,7 @@
                     android:layout_marginBottom="14dp"
                     android:background="@color/divider_line" />
 
-                <LinearLayout
+                <LinearLayout android:clipChildren="false" android:clipToPadding="false"
                     android:id="@+id/rowLab"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -809,7 +878,7 @@
                     android:clickable="true"
                     android:foreground="@drawable/card_header_ripple">
 
-                    <LinearLayout
+                    <LinearLayout android:clipChildren="false" android:clipToPadding="false"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
@@ -842,7 +911,7 @@
                     android:layout_marginBottom="14dp"
                     android:background="@color/divider_line" />
 
-                <LinearLayout
+                <LinearLayout android:clipChildren="false" android:clipToPadding="false"
                     android:id="@+id/rowAbout"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -851,7 +920,7 @@
                     android:clickable="true"
                     android:foreground="@drawable/card_header_ripple">
 
-                    <LinearLayout
+                    <LinearLayout android:clipChildren="false" android:clipToPadding="false"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
@@ -886,19 +955,29 @@
                 </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
+        </top.saymzx.floatnavball.view.SoftShadowFrameLayout>
 
         <!-- 数据备份入口 -->
+        <top.saymzx.floatnavball.view.SoftShadowFrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="-10dp"
+            android:layout_marginTop="4dp"
+            android:layout_marginEnd="-10dp"
+            android:layout_marginBottom="-10dp"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:padding="10dp">
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
             app:cardBackgroundColor="@color/card_bg"
             app:cardCornerRadius="18dp"
             app:cardElevation="0dp"
             app:strokeWidth="1dp"
             app:strokeColor="@color/card_stroke">
 
-            <LinearLayout
+            <LinearLayout android:clipChildren="false" android:clipToPadding="false"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
@@ -917,7 +996,7 @@
                     android:layout_marginTop="4dp"
                     android:text="@string/backup_desc" />
 
-                <LinearLayout
+                <LinearLayout android:clipChildren="false" android:clipToPadding="false"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
@@ -941,6 +1020,7 @@
                 </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
+        </top.saymzx.floatnavball.view.SoftShadowFrameLayout>
 
 
     </LinearLayout>

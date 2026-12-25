@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<ScrollView android:clipChildren="false" android:clipToPadding="false" xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/background"
     android:fillViewport="true">
 
-    <LinearLayout
+    <LinearLayout android:clipChildren="false" android:clipToPadding="false"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
@@ -30,10 +30,19 @@
             android:layout_marginTop="6dp"
             android:text="@string/gesture_custom_hint" />
 
+        <top.saymzx.floatnavball.view.SoftShadowFrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="-10dp"
+            android:layout_marginTop="14dp"
+            android:layout_marginEnd="-10dp"
+            android:layout_marginBottom="-10dp"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:padding="10dp">
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
             app:cardBackgroundColor="@color/card_bg"
             app:cardCornerRadius="18dp"
             app:cardElevation="0dp"
@@ -47,11 +56,21 @@
                 android:orientation="vertical"
                 android:padding="4dp" />
         </com.google.android.material.card.MaterialCardView>
+        </top.saymzx.floatnavball.view.SoftShadowFrameLayout>
 
+        <top.saymzx.floatnavball.view.SoftShadowFrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="-10dp"
+            android:layout_marginTop="4dp"
+            android:layout_marginEnd="-10dp"
+            android:layout_marginBottom="-10dp"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:padding="10dp">
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
             app:cardBackgroundColor="@color/card_bg"
             app:cardCornerRadius="18dp"
             app:cardElevation="0dp"
@@ -77,6 +96,7 @@
                     android:layout_marginTop="6dp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
+        </top.saymzx.floatnavball.view.SoftShadowFrameLayout>
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnResetGesture"

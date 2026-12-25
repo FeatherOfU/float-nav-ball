@@ -1,5 +1,6 @@
 package top.saymzx.floatnavball;
 
+import top.saymzx.floatnavball.view.SoftShadowFrameLayout;
 import android.app.AlertDialog;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
@@ -171,6 +172,21 @@ public class MacroGroupEditActivity extends AppCompatActivity {
         lp.leftMargin = dp(26);
         v.setLayoutParams(lp);
         return v;
+    }
+
+    /** 给卡片套均匀淡阴影容器：容器 padding 10dp 给光晕留空间，负 margin 抵消保持原宽原间距。 */
+    private SoftShadowFrameLayout shadowWrap(View v) {
+        SoftShadowFrameLayout w = new SoftShadowFrameLayout(this);
+        w.setPadding(dp(10), dp(10), dp(10), dp(10));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        // 步骤卡间距由连接竖线提供：padT+padB(20) + marginB(-10) + marginT(-10) = 0；首卡对齐
+        lp.setMargins(-dp(10), -dp(10), -dp(10), -dp(10));
+        w.setLayoutParams(lp);
+        w.addView(v, new android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT));
+        return w;
     }
 
     private LinearLayout card(int bg, int stroke, float radius) {
@@ -404,7 +420,8 @@ public class MacroGroupEditActivity extends AppCompatActivity {
         String icon = "action".equals(type) ? "⚡" : "group".equals(type) ? "▣"
                 : "counter".equals(type) ? "⊕" : "▤";
         LinearLayout box = card(0xFFFFFFFF, 0xFFE9EBEF, 16);
-        if (indent > 0) ((LinearLayout.LayoutParams) box.getLayoutParams()).leftMargin = dp(indent);
+        SoftShadowFrameLayout wrap = shadowWrap(box);
+        if (indent > 0) ((LinearLayout.LayoutParams) wrap.getLayoutParams()).leftMargin = dp(indent);
 
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL);
@@ -422,13 +439,13 @@ public class MacroGroupEditActivity extends AppCompatActivity {
         if (!sub.isEmpty()) body.addView(smallText(sub, 0xFF9AA0A8, 11f, null));
 
         top.addView(chip(gapText(st), v -> openGapDialog(st)));
-        final LinearLayout boxRef = box;
+        final View boxRef = wrap;
         top.addView(iconBtn("edit", 0xFF676D77, v -> editStep(st, list, idx, persist)));
         top.addView(iconBtn("delete", 0xFFC8473B, v -> deleteStep(st, list, idx, persist)));
         top.addView(dragHandle(list, idx, views, boxRef, persist));
         box.addView(top);
-        parent.addView(box);
-        return box;
+        parent.addView(wrap);
+        return wrap;
     }
 
     private View renderRepeat(final JSONObject st, final List<JSONObject> list, final int idx,
@@ -439,7 +456,8 @@ public class MacroGroupEditActivity extends AppCompatActivity {
         bg.setStroke(Math.max(1, dp(1)), 0xFFE9EBEF);
         bg.setCornerRadius(dp(18));
         box.setBackground(bg);
-        if (indent > 0) ((LinearLayout.LayoutParams) box.getLayoutParams()).leftMargin = dp(indent);
+        SoftShadowFrameLayout wrap = shadowWrap(box);
+        if (indent > 0) ((LinearLayout.LayoutParams) wrap.getLayoutParams()).leftMargin = dp(indent);
 
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
@@ -460,7 +478,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         glp.leftMargin = dp(8);
         head.addView(gapChip, glp);
-        final LinearLayout boxRef = box;
+        final View boxRef = wrap;
         head.addView(iconBtn("delete", 0xFFC8473B, v -> deleteStep(st, list, idx, persist)));
         head.addView(dragHandle(list, idx, views, boxRef, persist));
         box.addView(head);
@@ -479,8 +497,8 @@ public class MacroGroupEditActivity extends AppCompatActivity {
                 v -> showAddStepSheet(children, -1, saveChildren));
         addChild.setPadding(dp(10), dp(8), dp(10), dp(4));
         cbody.addView(addChild);
-        parent.addView(box);
-        return box;
+        parent.addView(wrap);
+        return wrap;
     }
 
     private View renderCond(final JSONObject st, final List<JSONObject> list, final int idx,
@@ -488,7 +506,8 @@ public class MacroGroupEditActivity extends AppCompatActivity {
                             final List<View> views) {
         // 判断头 + 单线切换合为一张卡片（统一白底、无拼接底色），卡片间距靠主线竖线连接
         LinearLayout box = card(0xFFFFFFFF, 0xFFE9EBEF, 16);
-        if (indent > 0) ((LinearLayout.LayoutParams) box.getLayoutParams()).leftMargin = dp(indent);
+        SoftShadowFrameLayout wrap = shadowWrap(box);
+        if (indent > 0) ((LinearLayout.LayoutParams) wrap.getLayoutParams()).leftMargin = dp(indent);
         box.setPadding(0, 0, 0, 0);
 
         LinearLayout head = new LinearLayout(this);
@@ -506,7 +525,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         head.addView(iconBtn("edit", C_COND, v -> openCondDialog(st)));
         head.addView(iconBtn("delete", 0xFFC8473B, v -> deleteStep(st, list, idx, persist)));
-        head.addView(dragHandle(list, idx, views, box, persist));
+        head.addView(dragHandle(list, idx, views, wrap, persist));
         box.addView(head);
 
         // 头部与下面的切换条之间：一条很淡的分隔线
@@ -562,8 +581,8 @@ public class MacroGroupEditActivity extends AppCompatActivity {
         add.setPadding(dp(8), dp(6), dp(8), dp(4));
         body.addView(add);
         box.addView(body);
-        parent.addView(box);
-        return box;
+        parent.addView(wrap);
+        return wrap;
     }
 
     private TextView branchTab(String label, int count, boolean active, int activeColor) {

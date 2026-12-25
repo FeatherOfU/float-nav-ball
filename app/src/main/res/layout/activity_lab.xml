@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<ScrollView android:clipChildren="false" android:clipToPadding="false" xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/background">
 
-    <LinearLayout
+    <LinearLayout android:clipChildren="false" android:clipToPadding="false"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
@@ -30,11 +30,20 @@
         android:text="@string/lab_desc" />
 
     <!-- 甩动召唤球 -->
-    <com.google.android.material.card.MaterialCardView
+    <top.saymzx.floatnavball.view.SoftShadowFrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="-10dp"
+            android:layout_marginTop="14dp"
+            android:layout_marginEnd="-10dp"
+            android:layout_marginBottom="-10dp"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:padding="10dp">
+        <com.google.android.material.card.MaterialCardView
         android:id="@+id/rowShake"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="24dp"
         android:clickable="true"
         android:focusable="true"
         android:foreground="@drawable/card_header_ripple"
@@ -75,13 +84,23 @@
                 android:textSize="20sp" />
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
+        </top.saymzx.floatnavball.view.SoftShadowFrameLayout>
 
     <!-- 双击背面换边 -->
-    <com.google.android.material.card.MaterialCardView
+    <top.saymzx.floatnavball.view.SoftShadowFrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="-10dp"
+            android:layout_marginTop="4dp"
+            android:layout_marginEnd="-10dp"
+            android:layout_marginBottom="-10dp"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:padding="10dp">
+        <com.google.android.material.card.MaterialCardView
         android:id="@+id/rowBackTap"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="14dp"
         android:clickable="true"
         android:focusable="true"
         android:foreground="@drawable/card_header_ripple"
@@ -122,13 +141,23 @@
                 android:textSize="20sp" />
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
+        </top.saymzx.floatnavball.view.SoftShadowFrameLayout>
 
     <!-- 倾斜推力 -->
-    <com.google.android.material.card.MaterialCardView
+    <top.saymzx.floatnavball.view.SoftShadowFrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="-10dp"
+            android:layout_marginTop="4dp"
+            android:layout_marginEnd="-10dp"
+            android:layout_marginBottom="-10dp"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:padding="10dp">
+        <com.google.android.material.card.MaterialCardView
         android:id="@+id/rowTilt"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="14dp"
         android:clickable="true"
         android:focusable="true"
         android:foreground="@drawable/card_header_ripple"
@@ -169,13 +198,23 @@
                 android:textSize="20sp" />
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
+        </top.saymzx.floatnavball.view.SoftShadowFrameLayout>
 
     <!-- 录屏设置（放最下面，上面都是传感器相关） -->
-    <com.google.android.material.card.MaterialCardView
+    <top.saymzx.floatnavball.view.SoftShadowFrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="-10dp"
+            android:layout_marginTop="4dp"
+            android:layout_marginEnd="-10dp"
+            android:layout_marginBottom="-10dp"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:padding="10dp">
+        <com.google.android.material.card.MaterialCardView
         android:id="@+id/rowRecord"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="14dp"
         android:clickable="true"
         android:focusable="true"
         android:foreground="@drawable/card_header_ripple"
@@ -216,13 +255,23 @@
                 android:textSize="20sp" />
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
+        </top.saymzx.floatnavball.view.SoftShadowFrameLayout>
 
     <!-- 分屏打开（实验室开关） -->
-    <com.google.android.material.card.MaterialCardView
+    <top.saymzx.floatnavball.view.SoftShadowFrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="-10dp"
+            android:layout_marginTop="4dp"
+            android:layout_marginEnd="-10dp"
+            android:layout_marginBottom="-10dp"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:padding="10dp">
+        <com.google.android.material.card.MaterialCardView
         android:id="@+id/rowSplit"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="14dp"
         android:clickable="true"
         android:focusable="true"
         android:foreground="@drawable/card_header_ripple"
@@ -263,13 +312,23 @@
                 android:textSize="20sp" />
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
+        </top.saymzx.floatnavball.view.SoftShadowFrameLayout>
 
     <!-- #24 操作录制 -->
-    <com.google.android.material.card.MaterialCardView
+    <top.saymzx.floatnavball.view.SoftShadowFrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="-10dp"
+            android:layout_marginTop="4dp"
+            android:layout_marginEnd="-10dp"
+            android:layout_marginBottom="-10dp"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:padding="10dp">
+        <com.google.android.material.card.MaterialCardView
         android:id="@+id/rowMacro"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="14dp"
         android:clickable="true"
         android:focusable="true"
         android:foreground="@drawable/card_header_ripple"
@@ -310,5 +369,6 @@
                 android:textSize="20sp" />
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
+        </top.saymzx.floatnavball.view.SoftShadowFrameLayout>
     </LinearLayout>
 </ScrollView>

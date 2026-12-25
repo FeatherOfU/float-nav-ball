@@ -24,10 +24,19 @@
             android:textStyle="bold" />
 
         <!-- 应用列显示模式卡片 -->
+        <top.saymzx.floatnavball.view.SoftShadowFrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="-10dp"
+            android:layout_marginTop="14dp"
+            android:layout_marginEnd="-10dp"
+            android:layout_marginBottom="-10dp"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:padding="10dp">
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
             app:cardBackgroundColor="@color/card_bg"
             app:cardCornerRadius="18dp"
             app:cardElevation="0dp"
@@ -79,12 +88,22 @@
                 </com.google.android.material.button.MaterialButtonToggleGroup>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
+        </top.saymzx.floatnavball.view.SoftShadowFrameLayout>
 
         <!-- 快键编辑卡片：固定高度，矮屏靠外层 ScrollView 滚动，避免 RecyclerView 被挤成 0 -->
+        <top.saymzx.floatnavball.view.SoftShadowFrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="-10dp"
+            android:layout_marginTop="4dp"
+            android:layout_marginEnd="-10dp"
+            android:layout_marginBottom="-10dp"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:padding="10dp">
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
             app:cardBackgroundColor="@color/card_bg"
             app:cardCornerRadius="18dp"
             app:cardElevation="0dp"
@@ -133,5 +152,6 @@
                     android:text="@string/gesture_reset" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
+        </top.saymzx.floatnavball.view.SoftShadowFrameLayout>
     </LinearLayout>
 </ScrollView>

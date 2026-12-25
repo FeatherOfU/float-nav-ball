@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<ScrollView android:clipChildren="false" android:clipToPadding="false" xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:fillViewport="true"
     android:background="@color/background">
 
-    <LinearLayout
+    <LinearLayout android:clipChildren="false" android:clipToPadding="false"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
@@ -16,6 +16,16 @@
         android:paddingBottom="32dp">
 
         <!-- 总开关 -->
+        <top.saymzx.floatnavball.view.SoftShadowFrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="-10dp"
+            android:layout_marginTop="4dp"
+            android:layout_marginEnd="-10dp"
+            android:layout_marginBottom="-10dp"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:padding="10dp">
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -32,6 +42,7 @@
                 android:padding="16dp"
                 android:text="@string/shake_enable" />
         </com.google.android.material.card.MaterialCardView>
+        </top.saymzx.floatnavball.view.SoftShadowFrameLayout>
 
         <TextView
             style="@style/CaptionText"
@@ -42,10 +53,19 @@
             android:text="@string/shake_enable_summary" />
 
         <!-- 生效状态 -->
+        <top.saymzx.floatnavball.view.SoftShadowFrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="-10dp"
+            android:layout_marginTop="8dp"
+            android:layout_marginEnd="-10dp"
+            android:layout_marginBottom="-10dp"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:padding="10dp">
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="18dp"
             app:cardBackgroundColor="@color/card_bg"
             app:cardCornerRadius="18dp"
             app:cardElevation="0dp"
@@ -91,12 +111,22 @@
                     android:text="@string/shake_states_hint" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
+        </top.saymzx.floatnavball.view.SoftShadowFrameLayout>
 
         <!-- 方向模式 -->
+        <top.saymzx.floatnavball.view.SoftShadowFrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="-10dp"
+            android:layout_marginTop="8dp"
+            android:layout_marginEnd="-10dp"
+            android:layout_marginBottom="-10dp"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:padding="10dp">
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="18dp"
             app:cardBackgroundColor="@color/card_bg"
             app:cardCornerRadius="18dp"
             app:cardElevation="0dp"
@@ -135,12 +165,22 @@
                 </RadioGroup>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
+        </top.saymzx.floatnavball.view.SoftShadowFrameLayout>
 
         <!-- 召唤目标位置 -->
+        <top.saymzx.floatnavball.view.SoftShadowFrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="-10dp"
+            android:layout_marginTop="8dp"
+            android:layout_marginEnd="-10dp"
+            android:layout_marginBottom="-10dp"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:padding="10dp">
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="18dp"
             app:cardBackgroundColor="@color/card_bg"
             app:cardCornerRadius="18dp"
             app:cardElevation="0dp"
@@ -195,12 +235,22 @@
                     android:text="@string/shake_settle_hint" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
+        </top.saymzx.floatnavball.view.SoftShadowFrameLayout>
 
         <!-- 灵敏度 -->
+        <top.saymzx.floatnavball.view.SoftShadowFrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="-10dp"
+            android:layout_marginTop="8dp"
+            android:layout_marginEnd="-10dp"
+            android:layout_marginBottom="-10dp"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:padding="10dp">
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="18dp"
             app:cardBackgroundColor="@color/card_bg"
             app:cardCornerRadius="18dp"
             app:cardElevation="0dp"
@@ -235,12 +285,22 @@
                     android:text="@string/shake_sensitivity_hint" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
+        </top.saymzx.floatnavball.view.SoftShadowFrameLayout>
 
         <!-- 弹性 -->
+        <top.saymzx.floatnavball.view.SoftShadowFrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="-10dp"
+            android:layout_marginTop="8dp"
+            android:layout_marginEnd="-10dp"
+            android:layout_marginBottom="-10dp"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:padding="10dp">
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="18dp"
             app:cardBackgroundColor="@color/card_bg"
             app:cardCornerRadius="18dp"
             app:cardElevation="0dp"
@@ -275,6 +335,7 @@
                     android:text="@string/shake_elasticity_hint" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
+        </top.saymzx.floatnavball.view.SoftShadowFrameLayout>
 
         <TextView
             style="@style/CaptionText"
@@ -285,10 +346,19 @@
             android:text="@string/shake_tip" />
 
         <!-- 方向校准（最底部） -->
+        <top.saymzx.floatnavball.view.SoftShadowFrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="-10dp"
+            android:layout_marginTop="8dp"
+            android:layout_marginEnd="-10dp"
+            android:layout_marginBottom="-10dp"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:padding="10dp">
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="18dp"
             app:cardBackgroundColor="@color/card_bg"
             app:cardCornerRadius="18dp"
             app:cardElevation="0dp"
@@ -321,5 +391,6 @@
                     android:text="@string/shake_flip_y" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
+        </top.saymzx.floatnavball.view.SoftShadowFrameLayout>
     </LinearLayout>
 </ScrollView>

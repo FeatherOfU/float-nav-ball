@@ -549,19 +549,26 @@ public class AppearanceActivity extends AppCompatActivity {
         return body;
     }
 
-    private MaterialCardView newCardView(LinearLayout body) {
+    private View newCardView(LinearLayout body) {
         MaterialCardView card = new MaterialCardView(this);
         card.setCardBackgroundColor(getResources().getColor(R.color.card_bg));
         card.setRadius(dp(18));
         card.setCardElevation(0);
         card.setStrokeWidth(1);
         card.setStrokeColor(getResources().getColor(R.color.card_stroke));
+        card.addView(body);
+        // 均匀淡阴影容器：padding 10dp 给光晕留空间，负 margin 抵消保持原宽原间距
+        top.saymzx.floatnavball.view.SoftShadowFrameLayout wrap =
+                new top.saymzx.floatnavball.view.SoftShadowFrameLayout(this);
+        wrap.setPadding((int) dp(10), (int) dp(10), (int) dp(10), (int) dp(10));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = (int) dp(14);
-        card.setLayoutParams(lp);
-        card.addView(body);
-        return card;
+        // 间距保持原 14dp：padB+mB+mT+padT = 10+4-10+10 = 14；首卡对齐：marginT -10
+        lp.setMargins(-(int) dp(10), -(int) dp(10), -(int) dp(10), (int) dp(4));
+        wrap.setLayoutParams(lp);
+        wrap.addView(card, new android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return wrap;
     }
 
     private TextView label(int textRes) {
