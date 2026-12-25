@@ -25,7 +25,7 @@ import java.util.Map;
 
 /**
  * #24 组合编辑：流程块编辑器。
- * 步骤类型：macro（缺省）/ action / group（#42）/ repeat（#46）/ cond（#44）。
+ * 步骤类型：macro（缺省）/ action / group（#42）/ repeat（#46）/ cond（#44）/ counter（#48）。
  * 条件分支采用「单线切换」：编辑时一次只显示满足线或不满足线，两条数据都保存。
  */
 public class MacroGroupEditActivity extends AppCompatActivity {
@@ -36,6 +36,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
     private static final int C_REPEAT = 0xFFC77700;
     private static final int C_COND = 0xFF2A7FA8;
     private static final int C_YES = 0xFF1E9E5A;
+    private static final int C_COUNT = 0xFF8A5A2A;
 
     private EditText nameEt;
     private TextView loopBtn;
@@ -201,6 +202,10 @@ public class MacroGroupEditActivity extends AppCompatActivity {
             return getString(R.string.macro_group_step_group,
                     g == null ? getString(R.string.macro_group_deleted_group) : MacroStore.name(g));
         }
+        if ("counter".equals(type)) {
+            return getString("reset".equals(st.optString("op", "inc"))
+                    ? R.string.macro_group_count_reset : R.string.macro_group_count_inc);
+        }
         if ("repeat".equals(type)) {
             return getString(R.string.macro_group_repeat_title);
         }
@@ -211,6 +216,9 @@ public class MacroGroupEditActivity extends AppCompatActivity {
 
     private String stepSub(JSONObject st) {
         String type = st.optString("type", "macro");
+        if ("counter".equals(type)) {
+            return getString(R.string.macro_group_counter_current, MacroPlayer.getCounter(this));
+        }
         if ("action".equals(type)) {
             String b = st.optString("binding", "");
             if (ActionRegistry.usesAppIcon(ActionRegistry.actionIdOf(b))) {
@@ -391,8 +399,10 @@ public class MacroGroupEditActivity extends AppCompatActivity {
     private View renderSimple(final JSONObject st, final List<JSONObject> list, final int idx,
                               final int indent, LinearLayout parent, String type,
                               final Runnable persist, final List<View> views) {
-        int color = "action".equals(type) ? C_ACTION : "group".equals(type) ? C_GROUP : C_MACRO;
-        String icon = "action".equals(type) ? "⚡" : "group".equals(type) ? "▣" : "▤";
+        int color = "action".equals(type) ? C_ACTION : "group".equals(type) ? C_GROUP
+                : "counter".equals(type) ? C_COUNT : C_MACRO;
+        String icon = "action".equals(type) ? "⚡" : "group".equals(type) ? "▣"
+                : "counter".equals(type) ? "⊕" : "▤";
         LinearLayout box = card(0xFFFFFFFF, 0xFFE9EBEF, 16);
         if (indent > 0) ((LinearLayout.LayoutParams) box.getLayoutParams()).leftMargin = dp(indent);
 
@@ -584,6 +594,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
                 "▣  " + getString(R.string.macro_group_add_group),
                 "⟳  " + getString(R.string.macro_group_add_repeat),
                 "◈  " + getString(R.string.macro_group_cond_title)
+                , "⊕  " + getString(R.string.macro_group_add_counter)
         };
         new AlertDialog.Builder(this)
                 .setTitle(R.string.macro_group_add_step)
@@ -610,6 +621,10 @@ public class MacroGroupEditActivity extends AppCompatActivity {
                             putSafe(st, "else", new JSONArray());
                             insertStep(target, replaceIdx, st, persist);
                             openCondDialog(st);
+                            break;
+                        }
+                        case 5: {
+                            pickCounterOp(target, replaceIdx, persist, false, "");
                             break;
                         }
                     }
@@ -739,6 +754,8 @@ public class MacroGroupEditActivity extends AppCompatActivity {
                     }).setNegativeButton(R.string.macro_cancel, null).show();
         } else if ("cond".equals(type)) {
             openCondDialog(st);
+        } else if ("counter".equals(type)) {
+            pickCounterOp(list, idx, persist, true, st.optString("op", "inc"));
         } else if ("action".equals(type)) {
             pickAction(list, idx, persist, true, st.optString("binding", ""));
         } else if ("group".equals(type)) {
@@ -771,6 +788,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
                 getString(R.string.macro_group_cond_charging),
                 getString(R.string.macro_group_cond_battery),
                 getString(R.string.macro_group_cond_wifi)
+                , getString(R.string.macro_group_cond_count)
         };
         new AlertDialog.Builder(this).setTitle(R.string.macro_group_cond_title)
                 .setItems(kinds, (d, w) -> {
@@ -781,6 +799,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
                         case 3: pickCondCharging(st); break;
                         case 4: pickCondBattery(st); break;
                         case 5: pickCondWifi(st); break;
+                        case 6: pickCondCount(st); break;
                     }
                 }).setNegativeButton(R.string.macro_cancel, null).show();
     }
@@ -865,6 +884,45 @@ public class MacroGroupEditActivity extends AppCompatActivity {
                     JSONObject nc = new JSONObject();
                     putSafe(nc, "kind", "wifi");
                     putSafe(nc, "value", w == 0);
+                    putSafe(st, "cond", nc);
+                    render();
+                }).setNegativeButton(R.string.macro_cancel, null).show();
+    }
+
+    /** #48：选计数操作（新增 / 更换）。 */
+    private void pickCounterOp(final List<JSONObject> target, final int replaceIdx,
+                              final Runnable persist, final boolean replace, final String curOp) {
+        final String[] opts = {
+                getString(R.string.macro_group_count_inc) + (replace && "inc".equals(curOp) ? "  ✓" : ""),
+                getString(R.string.macro_group_count_reset) + (replace && "reset".equals(curOp) ? "  ✓" : "")
+        };
+        new AlertDialog.Builder(this)
+                .setTitle(replace ? R.string.macro_group_counter_edit : R.string.macro_group_add_counter)
+                .setItems(opts, (d, w) -> {
+                    JSONObject st = new JSONObject();
+                    putSafe(st, "type", "counter");
+                    putSafe(st, "op", w == 0 ? "inc" : "reset");
+                    putSafe(st, "gap", currentGap(target, replaceIdx));
+                    insertStep(target, replaceIdx, st, persist);
+                }).setNegativeButton(R.string.macro_cancel, null).show();
+    }
+
+    /** #48：选「计数 ≥ N」阈值。 */
+    private void pickCondCount(final JSONObject st) {
+        JSONObject old = st.optJSONObject("cond");
+        boolean same = old != null && "count".equals(old.optString("kind", ""));
+        final EditText et = new EditText(this);
+        et.setInputType(InputType.TYPE_CLASS_NUMBER);
+        et.setText(String.valueOf(same ? old.optInt("value", 3) : 3));
+        new AlertDialog.Builder(this).setTitle(R.string.macro_group_cond_count_title).setView(et)
+                .setPositiveButton(R.string.macro_ok, (d, w) -> {
+                    int v;
+                    try { v = Integer.parseInt(et.getText().toString().trim()); }
+                    catch (Throwable t) { v = 3; }
+                    v = Math.max(1, Math.min(1000000, v));
+                    JSONObject nc = new JSONObject();
+                    putSafe(nc, "kind", "count");
+                    putSafe(nc, "value", v);
                     putSafe(st, "cond", nc);
                     render();
                 }).setNegativeButton(R.string.macro_cancel, null).show();

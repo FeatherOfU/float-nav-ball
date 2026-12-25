@@ -42,6 +42,11 @@ public final class MacroPlayer {
     private static final int LOG_MAX_ENTRIES = 400;
     private static final String LOG_PREFS = "macro_run_log";
 
+    // #48 轻量计数：全局一个持久计数，计数步骤 +1 / 清零，条件分支按「计数 ≥ N」求值
+    private static final String COUNTER_PREFS = "macro_counter";
+    private static final String COUNTER_KEY = "count";
+    private static final int COUNTER_MAX = 1000000;
+
     private static final class LogEntry {
         int depth;
         String text;
@@ -315,6 +320,14 @@ public final class MacroPlayer {
                 () -> runSteps(steps, idx + 1, stack, onDone, depth, prefix, fRootIdx, fRootTotal), gap);
         final LogEntry ent = logAdd(depth, label);
         String type = st.optString("type", "macro");
+        if ("counter".equals(type)) {
+            // #48：计数 +1 / 清零，持久保存，之后条件分支可按计数 ≥ N 走线
+            if ("reset".equals(st.optString("op", "inc"))) resetCounter(appCtx);
+            else incrementCounter(appCtx);
+            logEnd(ent, "ok", null);
+            next.run();
+            return;
+        }
         if ("repeat".equals(type)) {
             final int times = Math.max(0, st.optInt("times", 1));
             JSONArray sub = st.optJSONArray("steps");
@@ -511,9 +524,43 @@ public final class MacroPlayer {
         if ("wifi".equals(kind)) {
             return isWifiConnected() == c.optBoolean("value", true);
         }
+        if ("count".equals(kind)) {
+            return getCounter(appCtx) >= c.optInt("value", 3);
+        }
         String pkg = c.optString("pkg", "");
         if (pkg.isEmpty()) return true;
         return svc != null && pkg.equals(svc.currentForegroundPackage());
+    }
+
+    /** #48：当前全局计数（从没动过 = 0）。 */
+    public static int getCounter(Context ctx) {
+        if (ctx == null) return 0;
+        try {
+            return ctx.getApplicationContext()
+                    .getSharedPreferences(COUNTER_PREFS, Context.MODE_PRIVATE)
+                    .getInt(COUNTER_KEY, 0);
+        } catch (Throwable t) { return 0; }
+    }
+
+    /** #48：计数 +1（上限 100 万，防止无限循环把计数撑爆）。 */
+    public static void incrementCounter(Context ctx) {
+        if (ctx == null) return;
+        try {
+            int v = Math.min(COUNTER_MAX, getCounter(ctx) + 1);
+            ctx.getApplicationContext()
+                    .getSharedPreferences(COUNTER_PREFS, Context.MODE_PRIVATE)
+                    .edit().putInt(COUNTER_KEY, v).apply();
+        } catch (Throwable ignored) {}
+    }
+
+    /** #48：计数清零。 */
+    public static void resetCounter(Context ctx) {
+        if (ctx == null) return;
+        try {
+            ctx.getApplicationContext()
+                    .getSharedPreferences(COUNTER_PREFS, Context.MODE_PRIVATE)
+                    .edit().putInt(COUNTER_KEY, 0).apply();
+        } catch (Throwable ignored) {}
     }
 
     /** "HH:mm" → 当天分钟数；格式不对返回 -1。 */

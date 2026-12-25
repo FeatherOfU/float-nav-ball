@@ -43,6 +43,9 @@ public final class MacroFormat {
                                 ? R.string.macro_group_cond_wifi_on
                                 : R.string.macro_group_cond_wifi_off));
             }
+            if ("count".equals(kind)) {
+                return ctx.getString(R.string.macro_group_cond_desc_count, c.optInt("value", 3));
+            }
             String pkg = c.optString("pkg", "");
             String label = pkg;
             if (!pkg.isEmpty()) {
@@ -74,6 +77,10 @@ public final class MacroFormat {
             if ("repeat".equals(type)) {
                 int t = st.optInt("times", 3);
                 return ctx.getString(R.string.macro_group_repeat_title) + " × " + (t == 0 ? "∞" : t);
+            }
+            if ("counter".equals(type)) {
+                return ctx.getString("reset".equals(st.optString("op", "inc"))
+                        ? R.string.macro_group_count_reset : R.string.macro_group_count_inc);
             }
             if ("cond".equals(type)) {
                 return cond(ctx, st.optJSONObject("cond"));

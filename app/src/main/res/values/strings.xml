@@ -438,6 +438,14 @@
     <string name="macro_group_cond_battery_gt">高于</string>
     <string name="macro_group_cond_battery_title">电量阈值（1~100%）</string>
     <string name="macro_group_cond_unset">未设置</string>
+    <string name="macro_group_add_counter">＋ 添加计数步骤</string>
+    <string name="macro_group_counter_edit">更换计数步骤…</string>
+    <string name="macro_group_count_inc">计数 +1</string>
+    <string name="macro_group_count_reset">计数清零</string>
+    <string name="macro_group_counter_current">当前计数：%1$d</string>
+    <string name="macro_group_cond_count">计数达到</string>
+    <string name="macro_group_cond_desc_count">判断 · 计数 ≥ %1$d</string>
+    <string name="macro_group_cond_count_title">计数达到多少次</string>
     <string name="macro_group_then">✓ 满足线</string>
     <string name="macro_group_else">✕ 不满足线</string>
     <string name="macro_group_add_then">＋ 给满足线添加步骤</string>
