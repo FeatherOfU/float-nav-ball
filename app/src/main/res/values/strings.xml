@@ -170,6 +170,7 @@
     <!-- 外观设置 -->
     <string name="appearance_title">外观</string>
     <string name="appearance_entry">外观设置</string>
+    <string name="appearance_subtitle">配色 · 自定义背景 · 图标风格</string>
     <string name="appearance_hint">选择纯色或自定义背景图。自定义图来自相册，中心裁切填满；选图后黑白灰对该组件不生效。</string>
     <string name="tab_solid">纯色</string>
     <string name="tab_image">自定义背景</string>

@@ -33,6 +33,7 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 
+import com.google.android.material.button.MaterialButton;
 import com.google.android.material.slider.Slider;
 
 import top.saymzx.floatnavball.databinding.ActivityMainBinding;
@@ -135,9 +136,28 @@ public class MainActivity extends AppCompatActivity {
 
     private void refreshNavModeButtons() {
         int mode = Prefs.getNavMode(this);
-        binding.btnNavMenu.setAlpha(mode == Prefs.NAV_MODE_MENU ? 1f : 0.4f);
-        binding.btnNavGesture.setAlpha(mode == Prefs.NAV_MODE_GESTURE ? 1f : 0.4f);
+        // A3：选中保持原填充色，未选中改描边（不再靠 alpha 变淡）
+        setToggleButtonState(binding.btnNavMenu, mode == Prefs.NAV_MODE_MENU);
+        setToggleButtonState(binding.btnNavGesture, mode == Prefs.NAV_MODE_GESTURE);
         refreshNavCard();
+    }
+
+    /** 切换按钮统一选中态：选中 = 原填充色（primary 石板灰）+ 白字；未选中 = 透明底 + 灰色描边 + 灰色字。 */
+    private void setToggleButtonState(MaterialButton b, boolean selected) {
+        int gray = androidx.core.content.ContextCompat.getColor(this, R.color.text_secondary);
+        if (selected) {
+            b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
+                    androidx.core.content.ContextCompat.getColor(this, R.color.primary)));
+            b.setStrokeWidth(0);
+            b.setTextColor(0xFFFFFFFF);
+        } else {
+            b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
+                    android.graphics.Color.TRANSPARENT));
+            b.setStrokeWidth(Math.max(1, (int) (getResources().getDisplayMetrics().density)));
+            b.setStrokeColor(android.content.res.ColorStateList.valueOf(gray));
+            b.setTextColor(gray);
+        }
+        b.setAlpha(1f);
     }
 
     private void setupRecallControls() {
@@ -284,7 +304,7 @@ public class MainActivity extends AppCompatActivity {
 
     /** 外观入口：跳转独立外观页；主页球体预览随外观设置实时更新。 */
     private void setupAppearanceEntry() {
-        binding.btnAppearance.setOnClickListener(v ->
+        binding.rowAppearance.setOnClickListener(v ->
                 startActivity(new Intent(this, AppearanceActivity.class)));
         refreshBallPreview();
     }
@@ -293,7 +313,7 @@ public class MainActivity extends AppCompatActivity {
     private void setupAboutEntry() {
         String version = BuildConfig.VERSION_NAME;
         binding.aboutSubtitle.setText(getString(R.string.about_subtitle_latest, version));
-        binding.cardAbout.setOnClickListener(v ->
+        binding.rowAbout.setOnClickListener(v ->
                 startActivity(new Intent(this, AboutActivity.class)));
         UpdateChecker.check(version, (tag, hasUpdate, apkUrl) -> {
             if (hasUpdate) {
@@ -306,7 +326,7 @@ public class MainActivity extends AppCompatActivity {
 
     /** 实验室入口。 */
     private void setupShakeEntry() {
-        binding.cardLab.setOnClickListener(v ->
+        binding.rowLab.setOnClickListener(v ->
                 startActivity(new Intent(this, LabActivity.class)));
     }
 
@@ -408,6 +428,7 @@ public class MainActivity extends AppCompatActivity {
     private void refreshBallPreview() {
         int idx = Prefs.effectiveColorIndex(this, Prefs.getBallColorIndex(this));
         int[] colors = Prefs.ballColors(idx);
+        binding.ballPreview.setShadowRing(true);
         binding.ballPreview.setBallColors(colors[0], colors[1]);
         binding.ballPreview.setMode(Prefs.getBallMode(this));
         binding.ballPreview.setImagePath(Prefs.getBallImage(this));
@@ -437,11 +458,11 @@ public class MainActivity extends AppCompatActivity {
 
     private void refreshEdgeButtons() {
         boolean leftHalf = Prefs.getLeftEdgeBehavior(this) == Prefs.EDGE_HALF_HIDE;
-        binding.btnLeftHalfHide.setAlpha(leftHalf ? 1f : 0.4f);
-        binding.btnLeftRecall.setAlpha(leftHalf ? 0.4f : 1f);
+        setToggleButtonState(binding.btnLeftHalfHide, leftHalf);
+        setToggleButtonState(binding.btnLeftRecall, !leftHalf);
         boolean rightHalf = Prefs.getRightEdgeBehavior(this) == Prefs.EDGE_HALF_HIDE;
-        binding.btnRightHalfHide.setAlpha(rightHalf ? 1f : 0.4f);
-        binding.btnRightRecall.setAlpha(rightHalf ? 0.4f : 1f);
+        setToggleButtonState(binding.btnRightHalfHide, rightHalf);
+        setToggleButtonState(binding.btnRightRecall, !rightHalf);
     }
 
     private void setupPanelSize() {

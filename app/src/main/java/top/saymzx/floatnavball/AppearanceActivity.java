@@ -192,6 +192,24 @@ public class AppearanceActivity extends AppCompatActivity {
         ContextCompat.startForegroundService(this, i);
     }
 
+    /** 二选一按钮统一选中态（与主页一致）：选中 = 原填充色 + 白字；未选中 = 透明底 + 灰色描边 + 灰色字。 */
+    private void setToggleButtonState(MaterialButton b, boolean selected) {
+        int gray = ContextCompat.getColor(this, R.color.text_secondary);
+        if (selected) {
+            b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
+                    ContextCompat.getColor(this, R.color.primary)));
+            b.setStrokeWidth(0);
+            b.setTextColor(0xFFFFFFFF);
+        } else {
+            b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
+                    android.graphics.Color.TRANSPARENT));
+            b.setStrokeWidth(Math.max(1, (int) dp(1)));
+            b.setStrokeColor(android.content.res.ColorStateList.valueOf(gray));
+            b.setTextColor(gray);
+        }
+        b.setAlpha(1f);
+    }
+
     private MaterialButton tabButton(int label, boolean selected) {
         MaterialButton b = new MaterialButton(this);
         b.setText(label);
@@ -199,7 +217,7 @@ public class AppearanceActivity extends AppCompatActivity {
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         lp.setMargins(0, (int) dp(12), (int) dp(6), 0);
         b.setLayoutParams(lp);
-        b.setAlpha(selected ? 1f : 0.5f);
+        setToggleButtonState(b, selected);
         b.setOnClickListener(v -> {
             imageTab = (label == R.string.tab_image);
             Prefs.setAppearanceTab(this, imageTab ? 1 : 0);
@@ -263,7 +281,7 @@ public class AppearanceActivity extends AppCompatActivity {
             final int c = COLORS[i];
             MaterialButton b = button(COLOR_LABELS[i]);
             if (colorKey != null) b.setTag("c:" + colorKey + ":" + c);
-            b.setAlpha(selected.get(c) ? 1f : 0.4f);
+            setToggleButtonState(b, selected.get(c));
             b.setOnClickListener(v -> click.on(c));
             row1.addView(b);
         }
@@ -273,7 +291,7 @@ public class AppearanceActivity extends AppCompatActivity {
         final int follow = COLORS[3];
         MaterialButton fb = button(COLOR_LABELS[3]);
         if (colorKey != null) fb.setTag("c:" + colorKey + ":" + follow);
-        fb.setAlpha(selected.get(follow) ? 1f : 0.4f);
+        setToggleButtonState(fb, selected.get(follow));
         fb.setOnClickListener(v -> click.on(follow));
         row2.addView(fb);
         body.addView(row2);
@@ -298,7 +316,7 @@ public class AppearanceActivity extends AppCompatActivity {
                 else if (key.equals(Prefs.KEY_MENU_COLOR)) cur = Prefs.getMenuColorIndex(this);
                 else if (key.equals(Prefs.KEY_PANEL_COLOR)) cur = Prefs.getPanelColorIndex(this);
                 else cur = Prefs.getRecallColorIndex(this);
-                ((MaterialButton) v).setAlpha(cur == Integer.parseInt(parts[2]) ? 1f : 0.4f);
+                setToggleButtonState((MaterialButton) v, cur == Integer.parseInt(parts[2]));
             }
         });
     }
@@ -374,15 +392,15 @@ public class AppearanceActivity extends AppCompatActivity {
             final MaterialButton whiteBtn = button(R.string.mask_white);
             final MaterialButton blackBtn = button(R.string.mask_black);
             int curColor = Prefs.getMaskColor(this, maskColorKey);
-            whiteBtn.setAlpha(curColor == Prefs.MASK_WHITE ? 1f : 0.4f);
-            blackBtn.setAlpha(curColor == Prefs.MASK_BLACK ? 1f : 0.4f);
+            setToggleButtonState(whiteBtn, curColor == Prefs.MASK_WHITE);
+            setToggleButtonState(blackBtn, curColor == Prefs.MASK_BLACK);
             whiteBtn.setOnClickListener(v -> {
                 Prefs.setMaskColor(this, maskColorKey, Prefs.MASK_WHITE);
-                whiteBtn.setAlpha(1f); blackBtn.setAlpha(0.4f);
+                setToggleButtonState(whiteBtn, true); setToggleButtonState(blackBtn, false);
             });
             blackBtn.setOnClickListener(v -> {
                 Prefs.setMaskColor(this, maskColorKey, Prefs.MASK_BLACK);
-                blackBtn.setAlpha(1f); whiteBtn.setAlpha(0.4f);
+                setToggleButtonState(blackBtn, true); setToggleButtonState(whiteBtn, false);
             });
             colorRow.addView(whiteBtn);
             colorRow.addView(blackBtn);

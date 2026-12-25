@@ -33,6 +33,8 @@ public class NavBallView extends View {
     private final Paint imagePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint maskPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
+    private boolean shadowRing = false; // 主页预览专用：柔和模糊投影，真实悬浮球不画
+
     private int fillColor = 0xFF4B4F56;
     private int iconColor = 0xFFE8EAED;
     private int mode = Prefs.MODE_SOLID;
@@ -64,6 +66,12 @@ public class NavBallView extends View {
         borderPaint.setStrokeCap(Paint.Cap.ROUND);
         arcPaint.setStrokeCap(Paint.Cap.ROUND);
         arcPaint.setColor(0xFFE8EAED);
+    }
+
+    /** 主页预览专用：球边缘画柔和模糊投影（真实悬浮球窗口不画）。 */
+    public void setShadowRing(boolean v) {
+        shadowRing = v;
+        invalidate();
     }
 
     public void setBallColors(int fill, int icon) {
@@ -150,9 +158,15 @@ public class NavBallView extends View {
         }
 
         float baseR = Math.min(w, h) / 2f;
-        float r = baseR - baseR * 0.06f;
+        // 预览模式留 7dp 边距给模糊投影用，投影（半径 6 + 下移 1）正好画完不被 View 边界裁
+        float r = shadowRing ? baseR - dp(7f) : baseR - baseR * 0.06f;
         if (r <= 0) return;
 
+        if (shadowRing) {
+            // 柔和投影：给球的画笔挂模糊投影层（半径 6dp、下移 1dp、约 12% 黑），边缘渐隐无硬圈
+            fillPaint.setShadowLayer(dp(6f), 0f, dp(1f), 0x1F000000);
+            imagePaint.setShadowLayer(dp(6f), 0f, dp(1f), 0x1F000000);
+        }
         boolean imageOk = false;
         if (mode == Prefs.MODE_IMAGE) {
             Bitmap bmp = ImageLoader.get(imagePath);
@@ -163,6 +177,10 @@ public class NavBallView extends View {
         if (!imageOk) {
             fillPaint.setColor(fillColor);
             canvas.drawCircle(cx, cy, r, fillPaint);
+        }
+        if (shadowRing) {
+            fillPaint.setShadowLayer(0f, 0f, 0f, 0);
+            imagePaint.setShadowLayer(0f, 0f, 0f, 0);
         }
 
         // 进度弧
