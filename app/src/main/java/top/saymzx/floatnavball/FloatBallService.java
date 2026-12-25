@@ -332,6 +332,18 @@ public class FloatBallService extends Service
         }
     };
 
+    // 熄屏/亮屏门控：体感移动、甩动召唤、翻转换边只在屏幕点亮时工作。
+    // 熄屏时若不停掉，传感器不再回调后目标速度没人清零，解锁后帧循环会按旧方向把球推到屏幕边缘。
+    private boolean screenStateRegistered = false;
+    private final BroadcastReceiver screenStateReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent == null || intent.getAction() == null) return;
+            if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) onScreenOff();
+            // ACTION_SCREEN_ON 不用特别处理：体感移动被重置为未就绪，要重新"拿平"才会再次工作
+        }
+    };
+
     @Override
     public void onCreate() {
         super.onCreate();
@@ -346,6 +358,7 @@ public class FloatBallService extends Service
         lastScreenH = screenH;
         createNotificationChannel();
         registerPackageReceiver();
+        registerScreenStateReceiver();
         displayPollHandler.postDelayed(displayPollRunnable, DISPLAY_POLL_MS);
         try {
             displayManager = (DisplayManager) getSystemService(DISPLAY_SERVICE);
@@ -393,6 +406,68 @@ public class FloatBallService extends Service
         } catch (Throwable ignored) {
         }
         packageReceiverRegistered = false;
+    }
+
+    private void registerScreenStateReceiver() {
+        try {
+            if (!screenStateRegistered) {
+                IntentFilter filter = new IntentFilter();
+                filter.addAction(Intent.ACTION_SCREEN_OFF);
+                filter.addAction(Intent.ACTION_SCREEN_ON);
+                registerReceiver(screenStateReceiver, filter);
+                screenStateRegistered = true;
+            }
+        } catch (Throwable ignored) {
+            screenStateRegistered = false;
+        }
+        // 服务可能在熄屏状态下才被拉起：先同步一次当前屏幕状态
+        if (!isScreenInteractive()) onScreenOff();
+    }
+
+    private void unregisterScreenStateReceiver() {
+        if (!screenStateRegistered) return;
+        try {
+            unregisterReceiver(screenStateReceiver);
+        } catch (Throwable ignored) {
+        }
+        screenStateRegistered = false;
+    }
+
+    /** 屏幕是否点亮可交互（熄屏、AOD 时为 false）。 */
+    private boolean isScreenInteractive() {
+        try {
+            android.os.PowerManager pm =
+                    (android.os.PowerManager) getSystemService(POWER_SERVICE);
+            return pm == null || pm.isInteractive();
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
+    /**
+     * 熄屏：停掉体感移动/甩动/惯性动画，清空速度与就绪状态。
+     * 不这么做的话，熄屏后传感器不再回调，没有传感器事件把目标速度归零，
+     * 解锁后帧循环会按熄屏前的倾斜方向继续把球推走（曾表现为球跑到顶部/状态栏）。
+     */
+    private void onScreenOff() {
+        try {
+            if (tiltContinuous) stopTiltContinuous();
+            tiltArmed = false;
+            tiltStableSinceMs = 0L;
+            tiltLastSampleMs = 0L;
+            tiltTargetVelX = 0f;
+            tiltTargetVelY = 0f;
+            tiltContVelX = 0f;
+            tiltContVelY = 0f;
+            tiltEdgeTouching = false;
+            cancelShake();
+            faceDownLocked = false;
+            faceDownFrameCount = 0;
+            backGzBase = 9.8f;
+            if (flinging || snapAnimating) cancelMotion();
+            if (ballAttached) saveBallPositionRel();
+        } catch (Throwable ignored) {
+        }
     }
 
     @Override
@@ -599,6 +674,7 @@ public class FloatBallService extends Service
         } catch (Throwable ignored) {
         }
         unregisterPackageReceiver();
+        unregisterScreenStateReceiver();
         cancelShake();
         if (shakeSensorRegistered) {
             try { if (sensorManager != null) sensorManager.unregisterListener(shakeListener); }
@@ -1776,6 +1852,8 @@ public class FloatBallService extends Service
     /** 体感移动：拿平→就绪(轻震)；推力模式推一次、持续模式持续移动；太猛/角度过大→取消。 */
     private void onTiltSensor(SensorEvent e) {
         if (!tiltSensorRegistered || e.values == null || e.values.length < 4) return;
+        // 熄屏不响应倾斜
+        if (!isScreenInteractive()) return;
         if (!tiltAllowedForState()) return;
         if (dragging || gestureArmed || previewMode || flinging || shakeThrowing) return;
 
@@ -1846,6 +1924,11 @@ public class FloatBallService extends Service
     /** 体感移动每帧：当前速度平滑逼近目标速度（起步/转向/停下都柔和），钳在屏幕内；停后记位置并重排回睡。 */
     private void tiltContinuousStep(long frameTimeNanos, final int token) {
         if (!tiltContinuous || token != tiltContinuousToken || !ballAttached) return;
+        if (!isScreenInteractive()) {
+            // 熄屏打断：停掉并不再按旧目标速度继续移动
+            stopTiltContinuous();
+            return;
+        }
         if (tiltContLastNanos == 0L) {
             tiltContLastNanos = frameTimeNanos;
             postTiltContinuousFrame(token);
@@ -1877,11 +1960,14 @@ public class FloatBallService extends Service
 
         float nx = curBallX + tiltContVelX * dt;
         float ny = curBallY + tiltContVelY * dt;
+        // 和拖拽松手/边缘吸附/甩动一样守顶部守卫：倾斜也不能把球推进状态栏/上角
+        float minX = 0f;
+        float minY = topGuardPx();
         float maxX = screenW - ballSizePx;
         float maxY = screenH - ballSizePx;
-        boolean touching = nx <= 0f || nx >= maxX || ny <= 0f || ny >= maxY;
-        curBallX = Math.max(0f, Math.min(nx, maxX));
-        curBallY = Math.max(0f, Math.min(ny, maxY));
+        boolean touching = nx <= minX || nx >= maxX || ny <= minY || ny >= maxY;
+        curBallX = Math.max(minX, Math.min(nx, maxX));
+        curBallY = Math.max(minY, Math.min(ny, maxY));
         // 刚碰到边缘震一下；顶在边上不连震，离开再撞才再震
         if (touching && !tiltEdgeTouching) vibrateSnap();
         tiltEdgeTouching = touching;
@@ -1903,7 +1989,7 @@ public class FloatBallService extends Service
         if (vx == 0f && vy == 0f && !tiltContinuous) return;
         if (tiltContinuous) return;
         runOnUiThreadForShake(() -> {
-            if (!Prefs.isEnabled(this) || !Settings.canDrawOverlays(this)) return;
+            if (!Prefs.isEnabled(this) || !Settings.canDrawOverlays(this) || !isScreenInteractive()) return;
             if (ballState != STATE_NORMAL) showBall(true);
             cancelMotion();
             tiltContinuous = true;
@@ -1936,6 +2022,8 @@ public class FloatBallService extends Service
     /** 传感器事件分发：加速度计三轴→翻转换边；平面加速度→甩动召唤。 */
     private void onShakeSensor(SensorEvent e) {
         if (!shakeSensorRegistered || e.values == null || e.values.length < 3) return;
+        // 熄屏（含 AOD）不响应甩动/翻转换边，避免锁屏/口袋误触发把球移走
+        if (!isScreenInteractive()) return;
         int type = e.sensor == null ? -1 : e.sensor.getType();
 
         // —— 翻转换边：纯姿态翻转（屏幕朝上 → 背面朝天）检测 ——
@@ -2029,6 +2117,12 @@ public class FloatBallService extends Service
     /** 弹力球帧：阶段0 重力抛物线+边缘弹性碰撞（每次撞墙震动）；阶段1 收敛到目标回摆停住。 */
     private void shakeFlingStep(long frameTimeNanos, int token) {
         if (!shakeThrowing || token != shakeMotionToken || !ballAttached) return;
+        if (!isScreenInteractive()) {
+            // 熄屏：停在当前位置，不再继续弹/收敛
+            cancelShake();
+            if (ballAttached) saveBallPositionRel();
+            return;
+        }
         if (lastShakeFrameNanos == 0L) {
             lastShakeFrameNanos = frameTimeNanos;
             choreographer.postFrameCallback(t -> shakeFlingStep(t, token));
@@ -2121,6 +2215,10 @@ public class FloatBallService extends Service
     private int faceDownFrameCount = 0;
 
     private void detectFaceDownFlip(float az) {
+        if (!isScreenInteractive()) {
+            faceDownFrameCount = 0;
+            return;
+        }
         long now = System.currentTimeMillis();
 
         // 平滑基线代表当前姿态（约 0.1s 时间常数，快慢下扣都能跟上）
@@ -2361,7 +2459,9 @@ public class FloatBallService extends Service
         // 的 fromY 已是修正值，y 方向没有位移可插值，两个上角会表现为瞬移而非平滑回弹。
         float targetY = Math.max(topGuardPx(), Math.min(curBallY, screenH - ballSizePx));
         applyBallAlpha();
-        animateBallTo(targetX, targetY, SNAP_DURATION_MS, false);
+        // 吸附完成也要保存位置：以前 save=false 会让 Prefs 里留着吸附前的旧比例，
+        // 之后遇到配置变化或进程重启，球会跳回吸附前的位置
+        animateBallTo(targetX, targetY, SNAP_DURATION_MS, true);
     }
 
     // ---------------------------------------------------------------- 隐藏 + 召回点
