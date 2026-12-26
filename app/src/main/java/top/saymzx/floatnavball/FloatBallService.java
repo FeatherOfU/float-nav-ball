@@ -81,8 +81,18 @@ public class FloatBallService extends Service
     private static final int NOTIF_ID = 1001;
     private static volatile boolean running = false;
 
+    private static volatile FloatBallService instance;
+
     public static boolean isRunning() {
         return running;
+    }
+
+    /** #39 剪贴板菜单定位用：返回 {球中心X, 球中心Y, 屏幕宽, 屏幕高}，无服务实例返回 null。 */
+    public static float[] ballAnchor() {
+        FloatBallService s = instance;
+        if (s == null) return null;
+        return new float[]{s.curBallX + s.ballSizePx / 2f, s.curBallY + s.ballSizePx / 2f,
+                s.screenW, s.screenH};
     }
 
     // 交互参数
@@ -347,6 +357,7 @@ public class FloatBallService extends Service
     @Override
     public void onCreate() {
         super.onCreate();
+        instance = this;
         installCrashLogger();
         windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
         prefs = Prefs.get(this);
@@ -656,6 +667,7 @@ public class FloatBallService extends Service
 
     @Override
     public void onDestroy() {
+        instance = null;
         // 双保险：服务被销毁但功能还开着（不是用户关开关/没权限）→ 过一会儿再拉回来。
         // 用户关开关会先把 Prefs 的 enabled 置 false，停用时这里不会误重启。
         boolean shouldRestart = Prefs.isEnabled(this) && Settings.canDrawOverlays(this);
@@ -741,6 +753,9 @@ public class FloatBallService extends Service
                 showRecallDot();
                 setPreviewTouch(recallParams, recallDotView, true);
                 break;
+            case "clip":
+                ClipboardPhraseMenu.show(this);
+                break;
         }
     }
 
@@ -789,6 +804,9 @@ public class FloatBallService extends Service
             case "recall":
                 if (recallAttached) applyRecallStyle(recallDotView);
                 break;
+            case "clip":
+                ClipboardPhraseMenu.refresh(this);
+                break;
         }
     }
 
@@ -808,6 +826,7 @@ public class FloatBallService extends Service
         // 面板预览退场带动画（与唤出对称）；openSidePanel 开头会清理正在动画的旧窗口防叠加
         if (kind != null && kind.startsWith("panel")) closeSidePanel(true);
         if ("recall".equals(kind) && ballState == STATE_NORMAL) removeRecall();
+        if ("clip".equals(kind)) ClipboardPhraseMenu.close();
 
         // 球状态还原：预览前是半隐藏/隐藏的，拖完回到原状态
         if (ballStateBeforePreview >= 0 && ballState != ballStateBeforePreview) {

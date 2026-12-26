@@ -96,7 +96,26 @@
     <string name="act_float_app">小窗打开应用</string>
     <string name="act_torch">手电筒</string>
     <string name="act_volume">音量调节</string>
+    <string name="act_clipboard">剪贴板短语</string>
     <string name="act_none">不绑定</string>
+    <!-- #39 剪贴板短语 -->
+    <string name="clipboard_no_phrases">还没有短语，先添加一条</string>
+    <string name="clipboard_add_phrase">＋ 添加短语</string>
+    <string name="clipboard_manage">管理短语</string>
+    <string name="clipboard_name_hint">名称（如：常用地址）</string>
+    <string name="clipboard_text_hint">内容（要粘贴的文字）</string>
+    <string name="clipboard_save">保存</string>
+    <string name="clipboard_delete">删除</string>
+    <string name="clipboard_saved">已保存</string>
+    <string name="clipboard_deleted">已删除</string>
+    <string name="clipboard_copied">已复制，请在输入框长按粘贴</string>
+    <string name="clipboard_phrase_gone">短语已删除</string>
+    <string name="clipboard_empty">名称和内容都不能为空</string>
+    <string name="clipboard_menu_title">剪贴板短语</string>
+    <string name="clipboard_edit_mode">编辑模式</string>
+    <string name="clipboard_close">关闭</string>
+    <string name="clipboard_edit_phrase">编辑短语</string>
+    <string name="clipboard_paste_mode">粘贴模式</string>
     <!-- 小窗（Shizuku shell: am start windowingMode 5） -->
     <string name="float_window_need_shizuku">小窗打开需要 Shizuku：请先激活并授权本应用（实验室 → 录屏设置 可授权）</string>
     <string name="float_window_fail">小窗打开失败：%1$s</string>
@@ -180,6 +199,7 @@
     <string name="comp_menu">球菜单</string>
     <string name="comp_panel">侧面板</string>
     <string name="comp_recall">召回点</string>
+    <string name="comp_clip">剪贴板弹窗</string>
     <string name="appearance_alpha">透明度</string>
     <string name="appearance_color">颜色</string>
     <string name="appearance_choose_image">选择背景图</string>

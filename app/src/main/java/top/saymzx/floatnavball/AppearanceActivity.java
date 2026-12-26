@@ -229,7 +229,7 @@ public class AppearanceActivity extends AppCompatActivity {
 
     /** 切 tab：自定义页→有图的组件设 IMAGE；纯色页→所有组件设 SOLID。图路径始终保留。 */
     private void applyTabModes() {
-        String[] ids = {"ball", "menu", "panel", "recall"};
+        String[] ids = {"ball", "menu", "panel", "recall", "clip"};
         for (String id : ids) {
             String modeKey = modeKeyFor(id);
             if (imageTab) {
@@ -264,6 +264,8 @@ public class AppearanceActivity extends AppCompatActivity {
                 () -> Prefs.getPanelColorIndex(this), c -> Prefs.setPanelColorIndex(this, c));
         buildSolidComponent(R.string.comp_recall, Prefs.KEY_RECALL_COLOR,
                 () -> Prefs.getRecallColorIndex(this), c -> Prefs.setRecallColorIndex(this, c));
+        buildSolidComponent(R.string.comp_clip, Prefs.KEY_CLIP_COLOR,
+                () -> Prefs.getClipColorIndex(this), c -> Prefs.setClipColorIndex(this, c));
     }
 
     private interface IntGetter { int get(); }
@@ -315,6 +317,7 @@ public class AppearanceActivity extends AppCompatActivity {
                 if (key.equals(Prefs.KEY_BALL_COLOR)) cur = Prefs.getBallColorIndex(this);
                 else if (key.equals(Prefs.KEY_MENU_COLOR)) cur = Prefs.getMenuColorIndex(this);
                 else if (key.equals(Prefs.KEY_PANEL_COLOR)) cur = Prefs.getPanelColorIndex(this);
+                else if (key.equals(Prefs.KEY_CLIP_COLOR)) cur = Prefs.getClipColorIndex(this);
                 else cur = Prefs.getRecallColorIndex(this);
                 setToggleButtonState((MaterialButton) v, cur == Integer.parseInt(parts[2]));
             }
@@ -328,6 +331,7 @@ public class AppearanceActivity extends AppCompatActivity {
         buildImageComponent(R.string.comp_menu, "menu", true);
         buildImageComponent(R.string.comp_panel, "panel", true);
         buildImageComponent(R.string.comp_recall, "recall", false);
+        buildImageComponent(R.string.comp_clip, "clip", true);
     }
 
     private void buildImageComponent(int titleRes, String id, boolean withMask) {
@@ -431,6 +435,7 @@ public class AppearanceActivity extends AppCompatActivity {
             case "ball": return Prefs.KEY_MODE_BALL;
             case "menu": return Prefs.KEY_MODE_MENU;
             case "panel": return Prefs.KEY_MODE_PANEL;
+            case "clip": return Prefs.KEY_MODE_CLIP;
             default: return Prefs.KEY_MODE_RECALL;
         }
     }
@@ -439,12 +444,14 @@ public class AppearanceActivity extends AppCompatActivity {
             case "ball": return Prefs.KEY_IMG_BALL;
             case "menu": return Prefs.KEY_IMG_MENU;
             case "panel": return Prefs.KEY_IMG_PANEL;
+            case "clip": return Prefs.KEY_IMG_CLIP;
             default: return Prefs.KEY_IMG_RECALL;
         }
     }
     private String maskKeyFor(String id) {
         if (id.equals("ball")) return Prefs.KEY_MASK_BALL;
         if (id.equals("menu")) return Prefs.KEY_MASK_MENU;
+        if (id.equals("clip")) return Prefs.KEY_MASK_CLIP;
         return Prefs.KEY_MASK_PANEL;
     }
     private void showPreview(String kind) {
@@ -470,6 +477,7 @@ public class AppearanceActivity extends AppCompatActivity {
     private String maskColorKeyFor(String id) {
         if (id.equals("ball")) return Prefs.KEY_MASK_COLOR_BALL;
         if (id.equals("menu")) return Prefs.KEY_MASK_COLOR_MENU;
+        if (id.equals("clip")) return Prefs.KEY_MASK_COLOR_CLIP;
         return Prefs.KEY_MASK_COLOR_PANEL;
     }
 

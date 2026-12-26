@@ -283,11 +283,30 @@ public final class Prefs {
     public static final String KEY_MODE_MENU = "mode_menu";
     public static final String KEY_MODE_PANEL = "mode_panel";
     public static final String KEY_MODE_RECALL = "mode_recall";
+    public static final String KEY_MODE_CLIP = "mode_clip";
 
     public static final String KEY_IMG_BALL = "img_ball";
     public static final String KEY_IMG_MENU = "img_menu";
     public static final String KEY_IMG_PANEL = "img_panel";
     public static final String KEY_IMG_RECALL = "img_recall";
+    public static final String KEY_IMG_CLIP = "img_clip";
+
+    /** #39 剪贴板弹窗配色（纯色档位 0白/1灰/2黑/3跟随系统）与不透明度。 */
+    public static final String KEY_CLIP_COLOR = "clip_color";
+    public static final String KEY_CLIP_ALPHA = "clip_alpha";
+    public static final float DEFAULT_CLIP_ALPHA = 0.85f;
+
+    public static int getClipColorIndex(Context ctx) {
+        return clampInt(get(ctx).getInt(KEY_CLIP_COLOR, COLOR_WHITE), 0, 3);
+    }
+    public static void setClipColorIndex(Context ctx, int index) {
+        get(ctx).edit().putInt(KEY_CLIP_COLOR, clampInt(index, 0, 3)).apply();
+    }
+    public static float getClipAlpha(Context ctx) {
+        return clamp(get(ctx).getFloat(KEY_CLIP_ALPHA, DEFAULT_CLIP_ALPHA), 0.30f, 1.0f);
+    }
+    public static int getClipMode(Context ctx) { return getMode(ctx, KEY_MODE_CLIP); }
+    public static String getClipImage(Context ctx) { return getImagePath(ctx, KEY_IMG_CLIP); }
 
     // 球/菜单/面板图片遮罩：颜色（黑/白）与深浅（0-90%）独立可调
     public static final String KEY_MASK_BALL = "mask_ball";   // 深浅（旧数据沿用）
@@ -296,6 +315,8 @@ public final class Prefs {
     public static final String KEY_MASK_COLOR_BALL = "maskc_ball"; // 颜色 0白/1黑
     public static final String KEY_MASK_COLOR_MENU = "maskc_menu";
     public static final String KEY_MASK_COLOR_PANEL = "maskc_panel";
+    public static final String KEY_MASK_CLIP = "mask_clip";
+    public static final String KEY_MASK_COLOR_CLIP = "maskc_clip";
     public static final int DEFAULT_MASK = 25;
     public static final int MASK_WHITE = 0;
     public static final int MASK_BLACK = 1;

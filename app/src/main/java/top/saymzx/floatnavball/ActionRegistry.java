@@ -47,6 +47,7 @@ public final class ActionRegistry {
     public static final String A_MACRO_REC = "macro_record";
     public static final String A_TORCH = "torch";
     public static final String A_VOLUME = "volume";
+    public static final String A_CLIPBOARD = "clipboard";
     public static final String A_NONE = ""; // 不绑定
 
     public static final class Action {
@@ -93,7 +94,8 @@ public final class ActionRegistry {
         new Action(A_MACRO, R.string.act_macro, R.drawable.ic_recents, "recents", 0, false),
         new Action(A_MACRO_REC, R.string.act_macro_record, R.drawable.ic_recents, "recents", 0, false),
             new Action(A_TORCH, R.string.act_torch, R.drawable.ic_torch, "torch", 0, false),
-            new Action(A_VOLUME, R.string.act_volume, R.drawable.ic_volume, "volume", 0, false)
+            new Action(A_VOLUME, R.string.act_volume, R.drawable.ic_volume, "volume", 0, false),
+            new Action(A_CLIPBOARD, R.string.act_clipboard, R.drawable.ic_settings, "settings", 0, false)
     );
 
     /** 当前图标风格下该动作的图标资源。 */
@@ -179,6 +181,11 @@ public final class ActionRegistry {
         }
         if (A_VOLUME.equals(id) && !param.isEmpty()) {
             return base + "：" + volumeStreamName(ctx, param);
+        }
+        if (A_CLIPBOARD.equals(id) && !param.isEmpty()) {
+            org.json.JSONObject p = ClipboardPhrases.get(ctx, param);
+            return base + (p == null ? "：" + ctx.getString(R.string.clipboard_phrase_gone)
+                    : "：" + p.optString("name"));
         }
         if (A_MACRO.equals(id) && !param.isEmpty()) {
             if (param.startsWith("g:")) {
@@ -289,6 +296,9 @@ public final class ActionRegistry {
                 case A_VOLUME:
                     adjustVolume(ctx, param);
                     break;
+                case A_CLIPBOARD:
+                    ClipboardPhraseMenu.show(ctx);
+                    break;
                 default: break;
             }
         } catch (Throwable t) {
@@ -310,6 +320,36 @@ public final class ActionRegistry {
         } catch (Throwable t) {
             Toast.makeText(ctx, ctx.getString(R.string.macro_record_fail, String.valueOf(t.getMessage())),
                     Toast.LENGTH_LONG).show();
+        }
+    }
+
+    /** #39：先写系统剪贴板，再优先把剪贴板插到当前聚焦的可编辑输入框；不支持粘贴时只提示手动粘贴。 */
+    public static void pastePhrase(Context ctx, String phraseId) {
+        org.json.JSONObject p = ClipboardPhrases.get(ctx, phraseId);
+        if (p == null) {
+            Toast.makeText(ctx, R.string.clipboard_phrase_gone, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String text = p.optString("text");
+        if (text.isEmpty()) {
+            Toast.makeText(ctx, R.string.clipboard_phrase_gone, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                    ctx.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null) {
+                cm.setPrimaryClip(android.content.ClipData.newPlainText(
+                        p.optString("name"), text));
+            }
+        } catch (Throwable ignored) {}
+        boolean pasted = false;
+        try {
+            NavBallAccessibilityService svc = NavBallAccessibilityService.getInstance();
+            if (svc != null) pasted = svc.tryPasteFocused();
+        } catch (Throwable ignored) {}
+        if (!pasted) {
+            Toast.makeText(ctx, R.string.clipboard_copied, Toast.LENGTH_SHORT).show();
         }
     }
 

@@ -59,6 +59,29 @@ public class NavBallAccessibilityService extends AccessibilityService {
         super.onDestroy();
     }
 
+    /** #39：把当前剪贴板插到当前聚焦的可编辑节点（ACTION_PASTE，插到光标处）。无聚焦可编辑节点则返回 false。 */
+    public boolean tryPasteFocused() {
+        try {
+            AccessibilityNodeInfo root = getRootInActiveWindow();
+            if (root == null) return false;
+            AccessibilityNodeInfo target = findFocusedEditable(root);
+            if (target == null) return false;
+            return target.performAction(AccessibilityNodeInfo.ACTION_PASTE);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static AccessibilityNodeInfo findFocusedEditable(AccessibilityNodeInfo node) {
+        if (node == null) return null;
+        if (node.isFocused() && node.isEditable()) return node;
+        for (int i = 0; i < node.getChildCount(); i++) {
+            AccessibilityNodeInfo found = findFocusedEditable(node.getChild(i));
+            if (found != null) return found;
+        }
+        return null;
+    }
+
     // ---------------- #24 操作录制：回放时的「停止回放」小气泡 ----------------
 
     private android.view.View macroStopView;
