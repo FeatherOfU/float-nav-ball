@@ -323,17 +323,17 @@ public final class ActionRegistry {
         }
     }
 
-    /** #39：先写系统剪贴板，再优先把剪贴板插到当前聚焦的可编辑输入框；不支持粘贴时只提示手动粘贴。 */
-    public static void pastePhrase(Context ctx, String phraseId) {
+    /** #39：先写系统剪贴板，再把剪贴板插到当前聚焦的可编辑输入框。返回是否已自动粘贴（不弹 toast，由调用方决定提示时机）。 */
+    public static boolean pastePhrase(Context ctx, String phraseId) {
         org.json.JSONObject p = ClipboardPhrases.get(ctx, phraseId);
         if (p == null) {
             Toast.makeText(ctx, R.string.clipboard_phrase_gone, Toast.LENGTH_SHORT).show();
-            return;
+            return false;
         }
         String text = p.optString("text");
         if (text.isEmpty()) {
             Toast.makeText(ctx, R.string.clipboard_phrase_gone, Toast.LENGTH_SHORT).show();
-            return;
+            return false;
         }
         try {
             android.content.ClipboardManager cm = (android.content.ClipboardManager)
@@ -348,9 +348,7 @@ public final class ActionRegistry {
             NavBallAccessibilityService svc = NavBallAccessibilityService.getInstance();
             if (svc != null) pasted = svc.tryPasteFocused();
         } catch (Throwable ignored) {}
-        if (!pasted) {
-            Toast.makeText(ctx, R.string.clipboard_copied, Toast.LENGTH_SHORT).show();
-        }
+        return pasted;
     }
 
     /** 系统全局动作的执行通道，由 FloatBallService 实现。 */

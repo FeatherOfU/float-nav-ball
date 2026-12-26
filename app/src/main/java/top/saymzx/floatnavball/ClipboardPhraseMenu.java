@@ -196,8 +196,21 @@ public final class ClipboardPhraseMenu {
                         textColor, v -> showEditor(ctx, p)));
                 bottom.addView(iconButton(ctx, IconSet.resolve(ctx, "copy"), R.string.clipboard_paste_mode,
                         textColor, v -> {
-                            ActionRegistry.pastePhrase(ctx, p.optString("id"));
+                            final String phraseId = p.optString("id");
+                            // 先关菜单释放窗口焦点，再延时重试粘贴：
+                            // 悬浮窗未移除时 getRootInActiveWindow 拿到的是自己，找不到目标输入框。
                             close();
+                            final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+                            h.postDelayed(new Runnable() {
+                                int n = 0;
+                                @Override
+                                public void run() {
+                                    if (ActionRegistry.pastePhrase(ctx, phraseId)) return;
+                                    if (++n < 4) h.postDelayed(this, 160);
+                                    else android.widget.Toast.makeText(ctx,
+                                            R.string.clipboard_copied, android.widget.Toast.LENGTH_SHORT).show();
+                                }
+                            }, 320);
                         }));
             });
             panel.addView(list);
