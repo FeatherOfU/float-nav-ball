@@ -2,6 +2,13 @@
 
 悬浮导航球 FloatNavBall 的全部版本变更。格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循语义化版本。
 
+## [1.8.8-hotfix.1] — 2026-12-26
+
+### 修复
+- 修复横屏时主页「悬浮球设置」卡片整张消失的问题：卡片淡阴影原来把整张卡做成软件层位图，横屏宽度翻倍后超过系统绘制缓存上限，系统直接不绘制。现在阴影改为小位图预渲染后拉伸绘制，横屏正常显示。
+
+[1.8.8-hotfix.1]: https://github.com/FeatherOfU/float-nav-ball/compare/v1.8.8...v1.8.8-hotfix.1
+
 ## [1.8.8] — 2026-12-26
 
 ### 新增
