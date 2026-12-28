@@ -321,23 +321,6 @@ public class NavBallAccessibilityService extends AccessibilityService {
         return svc.performGlobalAction(action);
     }
 
-    /**
-     * 用真实触摸手势点节点的中心（dispatchGesture）。
-     * ACTION_CLICK 对一加最近任务的「更多」按钮没效果（点了反而退出了最近任务），
-     * 改用坐标点按，和手指点一样。
-     */
-    public boolean tapNodeCenter(AccessibilityNodeInfo node) {
-        try {
-            if (node == null) return false;
-            Rect r = new Rect();
-            node.getBoundsInScreen(r);
-            if (r.width() <= 0 || r.height() <= 0) return false;
-            return tapPoint(r.left + r.width() / 2f, r.top + r.height() / 2f);
-        } catch (Throwable ignored) {
-            return false;
-        }
-    }
-
     /** 节点所在窗口根节点的 bounds（决定了这批无障碍坐标用的是哪个空间）。找不到返回 null。 */
     public int[] windowBoundsOf(AccessibilityNodeInfo node) {
         try {
@@ -423,6 +406,26 @@ public class NavBallAccessibilityService extends AccessibilityService {
         return false;
     }
 
+    /** Z 序最上的非自身窗口包名（工作台入口触发时自身面板/球浮层在最上，
+     *  active 窗口判定不可靠，改取最上非自身窗口）。无则 ""。 */
+    public String topNonSelfPackage() {
+        try {
+            List<AccessibilityWindowInfo> wins = getWindows();
+            if (wins == null) return "";
+            String self = getPackageName();
+            for (AccessibilityWindowInfo w : wins) {
+                if (w == null) continue;
+                AccessibilityNodeInfo root = w.getRoot();
+                if (root == null) continue;
+                CharSequence pn = root.getPackageName();
+                if (pn == null) continue;
+                String s = pn.toString();
+                if (!self.equals(s)) return s;
+            }
+        } catch (Throwable ignored) {}
+        return "";
+    }
+
     /** 当前前台应用的包名（跳过自身无障碍窗），用于 #44 条件判断。 */
     public String currentForegroundPackage() {
         try {
@@ -470,49 +473,6 @@ public class NavBallAccessibilityService extends AccessibilityService {
         return null;
     }
 
-    /** 最近任务卡片（desc=应用名）里的「更多」按钮。先忽略大小写精确匹配，再退到包含匹配。 */
-    public AccessibilityNodeInfo findCardMoreButton(String label) {
-        try {
-            List<AccessibilityWindowInfo> wins = getWindows();
-            if (wins == null) return null;
-            String want = label == null ? "" : label.trim();
-            if (want.isEmpty()) return null;
-            for (int pass = 0; pass < 2; pass++) {
-                for (AccessibilityWindowInfo w : wins) {
-                    if (w == null) continue;
-                    AccessibilityNodeInfo root = w.getRoot();
-                    if (root == null) continue;
-                    java.util.ArrayList<AccessibilityNodeInfo> cards = new java.util.ArrayList<>();
-                    collectByDesc(root, want, cards, pass == 1);
-                    for (AccessibilityNodeInfo card : cards) {
-                        AccessibilityNodeInfo more = findInTree(card, "更多", false);
-                        if (more != null && more.isClickable()) return more;
-                    }
-                }
-            }
-        } catch (Throwable ignored) {}
-        return null;
-    }
-
-    /** 找 text/desc 含 needle 的节点，并向上找可点击祖先（菜单项的文字通常不可点，外层可点）。 */
-    public AccessibilityNodeInfo findClickableByText(String needle) {
-        try {
-            List<AccessibilityWindowInfo> wins = getWindows();
-            if (wins == null) return null;
-            for (AccessibilityWindowInfo w : wins) {
-                if (w == null) continue;
-                AccessibilityNodeInfo node = findInTree(w.getRoot(), needle, true);
-                if (node != null) {
-                    AccessibilityNodeInfo cur = node;
-                    int guard = 0;
-                    while (cur != null && !cur.isClickable() && guard++ < 10) cur = cur.getParent();
-                    return (cur != null && cur.isClickable()) ? cur : node;
-                }
-            }
-        } catch (Throwable ignored) {}
-        return null;
-    }
-
     private AccessibilityNodeInfo findInTree(AccessibilityNodeInfo n, String needle, boolean contains) {
         if (n == null) return null;
         CharSequence t = n.getText();
@@ -533,69 +493,4 @@ public class NavBallAccessibilityService extends AccessibilityService {
         return null;
     }
 
-    private void collectByDesc(AccessibilityNodeInfo n, String desc,
-                               java.util.ArrayList<AccessibilityNodeInfo> out, boolean contains) {
-        if (n == null) return;
-        CharSequence d = n.getContentDescription();
-        if (d != null) {
-            String ds = d.toString().trim();
-            String want = desc.toLowerCase(java.util.Locale.ROOT);
-            if (contains ? ds.toLowerCase(java.util.Locale.ROOT).contains(want)
-                    : ds.equalsIgnoreCase(desc)) out.add(n);
-        }
-        for (int i = 0; i < n.getChildCount(); i++) collectByDesc(n.getChild(i), desc, out, contains);
-    }
-
-    /** 分屏实验：把当前所有无障碍窗口的节点摘要成文本，用于查看最近任务界面的结构。 */
-    public String dumpWindows() {
-        StringBuilder sb = new StringBuilder();
-        try {
-            List<AccessibilityWindowInfo> wins = getWindows();
-            if (wins == null || wins.isEmpty()) {
-                sb.append("(no windows)\n");
-            } else {
-                for (AccessibilityWindowInfo w : wins) {
-                    if (w == null) continue;
-                    sb.append("== window id=").append(w.getId())
-                            .append(" type=").append(w.getType())
-                            .append(w.isActive() ? " active" : "")
-                            .append(w.isFocused() ? " focused" : "")
-                            .append(" title=").append(w.getTitle()).append("\n");
-                    AccessibilityNodeInfo root = w.getRoot();
-                    if (root != null) dumpNode(root, sb, 1);
-                }
-            }
-        } catch (Throwable t) {
-            sb.append("err: ").append(t).append("\n");
-        }
-        if (sb.length() > 20000) {
-            return sb.substring(0, 20000) + "\n...(已截断)";
-        }
-        return sb.toString();
-    }
-
-    private void dumpNode(AccessibilityNodeInfo n, StringBuilder sb, int depth) {
-        if (n == null || depth > 40) return;
-        CharSequence txt = n.getText();
-        CharSequence desc = n.getContentDescription();
-        String cls = String.valueOf(n.getClassName());
-        int dot = cls.lastIndexOf('.');
-        if (dot >= 0) cls = cls.substring(dot + 1);
-        Rect r = new Rect();
-        n.getBoundsInScreen(r);
-        for (int i = 0; i < depth; i++) sb.append(' ');
-        sb.append(cls);
-        if (txt != null && txt.length() > 0) sb.append(" text=\"").append(txt).append('"');
-        if (desc != null && desc.length() > 0) sb.append(" desc=\"").append(desc).append('"');
-        if (n.isClickable()) sb.append(" click");
-        if (n.isLongClickable()) sb.append(" long");
-        if (n.isScrollable()) sb.append(" scroll");
-        String id = n.getViewIdResourceName();
-        if (id != null) sb.append(" id=").append(id);
-        sb.append(" [").append(r.left).append(',').append(r.top).append("][")
-                .append(r.right).append(',').append(r.bottom).append("]\n");
-        for (int i = 0; i < n.getChildCount(); i++) {
-            dumpNode(n.getChild(i), sb, depth + 1);
-        }
-    }
 }

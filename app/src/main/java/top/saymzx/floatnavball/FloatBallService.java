@@ -486,6 +486,21 @@ public class FloatBallService extends Service
         boolean wasRunning = running;
         running = true;
 
+        // 每一次 startForegroundService 投递都必须在超时窗内跟一次 startForeground，
+        // 否则系统抛 ForegroundServiceDidNotStartInTimeException 崩应用。下面的早退分支
+        // （服务活着时 RESTART/SHOW_BALL 只 showBall 就 return）会跳过原来的 startForeground，
+        // 所以把它提到 onStartCommand 最顶：所有路径（含早退）都满足超时窗。幂等，重复调用无害。
+        try {
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(NOTIF_ID, buildNotification(),
+                        android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            } else {
+                startForeground(NOTIF_ID, buildNotification());
+            }
+        } catch (Throwable t) {
+            android.util.Log.e("FloatBallService", "startForeground failed", t);
+        }
+
         // 设置页滑条拖动时：把真实元素显示到原位（非触摸），松手恢复
         if (intent != null && ACTION_PREVIEW_SHOW.equals(intent.getAction())) {
             String kind = intent.getStringExtra(EXTRA_PREVIEW_KIND);
@@ -536,13 +551,6 @@ public class FloatBallService extends Service
                         || ACTION_SHOW_BALL.equals(intent.getAction()))) {
             showBall(false);
             return START_STICKY;
-        }
-
-        if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(NOTIF_ID, buildNotification(),
-                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
-        } else {
-            startForeground(NOTIF_ID, buildNotification());
         }
 
         if (!Settings.canDrawOverlays(this)) {
@@ -3289,6 +3297,222 @@ public class FloatBallService extends Service
         return row;
     }
 
+    /** 面板固定入口行：分屏工作台（纯图标，跟其他面板行同构）。 */
+    private View makeWorkbenchRow() {
+        return makePanelRowBase(
+                androidx.core.content.ContextCompat.getDrawable(this, IconSet.resolve(this, "recents")),
+                () -> {
+                    closeSidePanel();
+                    showWorkbenchPicker();
+                }, true, 1f);
+    }
+
+    /**
+     * 分屏工作台入口流程（主人 2026-12-28 改触发方式）：
+     * 桌面（前台=launcher/本包/读不到）→ 双选两个应用进工作台（原流程）；
+     * 有前台应用 → 单选一个，与前台应用配对进工作台（前台放 A pane，新选放 B pane）。
+     * 方向词跟当前屏幕方向走：横屏左/右，竖屏上/下。
+     */
+    public void showWorkbenchPicker() {
+        if (!ShizukuShell.available()) {
+            Toast.makeText(this, R.string.workbench_need_shizuku, Toast.LENGTH_LONG).show();
+        }
+        // 前台判定放后台线程（Shizuku dumpsys 有百毫秒级延迟，别冻点击）
+        new Thread(() -> {
+            String fg = currentForegroundPackage();
+            android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+            if (fg != null && !fg.equals(getPackageName()) && !isLauncherPackage(fg)) {
+                final String pairPkg = fg;
+                main.post(() -> {
+                    List<AppListCache.Entry> rest = new ArrayList<>();
+                    for (AppListCache.Entry e : loadLaunchableApps(FloatBallService.this)) {
+                        if (!e.pkg.equals(pairPkg)) rest.add(e);
+                    }
+                    showAppPickerDialog(getString(R.string.workbench_pick_pair), rest,
+                            e -> openWorkbenchWith(pairPkg, e.pkg));
+                });
+            } else {
+                main.post(this::showWorkbenchDoublePick);
+            }
+        }, "wb-fg-detect").start();
+    }
+
+    /** 桌面分支：双选两个应用进工作台（原流程）。 */
+    private void showWorkbenchDoublePick() {
+        boolean horiz = getResources().getConfiguration().orientation
+                == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        String side1 = getString(horiz ? R.string.wb_side_left : R.string.wb_side_top);
+        showAppPickerDialog(getString(R.string.workbench_pick_app, side1),
+                loadLaunchableApps(this), e1 -> showWorkbenchSecondPick(e1.pkg));
+    }
+
+    /** 双选第二段：第一选已定，选第二个（排除第一选）。 */
+    private void showWorkbenchSecondPick(final String e1pkg) {
+        boolean horiz = getResources().getConfiguration().orientation
+                == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        String side2 = getString(horiz ? R.string.wb_side_right : R.string.wb_side_bottom);
+        List<AppListCache.Entry> rest = new ArrayList<>();
+        for (AppListCache.Entry e : loadLaunchableApps(this)) {
+            if (!e.pkg.equals(e1pkg)) rest.add(e);
+        }
+        showAppPickerDialog(getString(R.string.workbench_pick_app, side2), rest,
+                e2 -> openWorkbenchWith(e1pkg, e2.pkg));
+    }
+
+    /** 长按菜单「分屏工作台打开」：有前台应用（且不是本应用、非桌面）→ 配对开
+     *  （前台 A、本应用 B）；否则双选流程，本应用预置为第一选。 */
+    private void openWorkbenchWithPanelApp(final String pkg) {
+        new Thread(() -> {
+            String fg = currentForegroundPackage();
+            android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+            if (fg != null && !fg.equals(getPackageName()) && !fg.equals(pkg)
+                    && !isLauncherPackage(fg)) {
+                main.post(() -> openWorkbenchWith(fg, pkg));
+            } else {
+                main.post(() -> showWorkbenchSecondPick(pkg));
+            }
+        }, "wb-menu-fg").start();
+    }
+
+    /** 当前前台应用包名：Shizuku dumpsys topResumedActivity 优先（不受浮层/无障碍服务
+     *  实例影响——机器上正式包+共存包两个无障碍服务同时启用，getInstance 静态实例
+     *  可能被对方占用，无障碍路径不可靠）；Shizuku 不可用时退无障碍最上非自身窗口。 */
+    private String currentForegroundPackage() {
+        try {
+            if (ShizukuShell.available()) {
+                String out = ShizukuShell.exec(
+                        "dumpsys activity activities 2>/dev/null | grep -m1 topResumedActivity", 3000);
+                int i = out.indexOf("u0 ");
+                if (i >= 0) {
+                    String rest = out.substring(i + 3);
+                    int j = rest.indexOf('/');
+                    if (j > 0) return rest.substring(0, j).trim();
+                }
+            }
+        } catch (Throwable ignored) {}
+        try {
+            NavBallAccessibilityService svc = NavBallAccessibilityService.getInstance();
+            if (svc != null) {
+                String s = svc.topNonSelfPackage();
+                if (s != null && !s.isEmpty() && !s.equals("com.android.systemui")) return s;
+            }
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    /** 是否系统桌面（CATEGORY_HOME 解析）。 */
+    private boolean isLauncherPackage(String pkg) {
+        try {
+            Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
+            android.content.pm.ResolveInfo ri = getPackageManager().resolveActivity(home,
+                    android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
+            return ri != null && pkg.equals(ri.activityInfo.packageName);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** 带两个包名进工作台。 */
+    private void openWorkbenchWith(String pkgA, String pkgB) {
+        try {
+            Intent i = new Intent(this, VDisplaySpikeActivity.class);
+            i.putExtra(VDisplaySpikeActivity.EXTRA_PKG_A, pkgA);
+            i.putExtra(VDisplaySpikeActivity.EXTRA_PKG_B, pkgB);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (Throwable t) {
+            Toast.makeText(this, R.string.launch_fail, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    /**
+     * 通用应用选择弹窗（带搜索）：从 Service 弹必须设悬浮窗类型，否则 BadTokenException。
+     * 范式照面板应用选择弹窗。
+     */
+    private void showAppPickerDialog(String title, List<AppListCache.Entry> candidates,
+                                     java.util.function.Consumer<AppListCache.Entry> onPick) {
+        List<AppListCache.Entry> list0 = candidates == null ? loadLaunchableApps(this) : candidates;
+        if (list0.isEmpty()) {
+            Toast.makeText(this, R.string.panel_no_apps, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) dp(16);
+        box.setPadding(pad, pad, pad, 0);
+
+        android.widget.EditText search = new android.widget.EditText(this);
+        search.setHint(R.string.panel_add_app_search);
+        search.setSingleLine(true);
+        search.setBackgroundResource(R.drawable.search_box_bg);
+        search.setPadding((int) dp(40), (int) dp(12), (int) dp(12), (int) dp(12));
+        search.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_search, 0, 0, 0);
+        box.addView(search, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        final List<AppListCache.Entry> shown = new ArrayList<>(list0);
+        final android.widget.ArrayAdapter<AppListCache.Entry> adapter =
+                new android.widget.ArrayAdapter<AppListCache.Entry>(this, 0, shown) {
+                    @Override public View getView(int position, View convertView, ViewGroup parent) {
+                        View v = convertView;
+                        if (v == null) v = android.view.LayoutInflater.from(this.getContext())
+                                .inflate(R.layout.item_app_single, parent, false);
+                        AppListCache.Entry e = shown.get(position);
+                        ImageView icon = v.findViewById(R.id.appIcon);
+                        TextView label = v.findViewById(R.id.appLabel);
+                        View radio = v.findViewById(R.id.appRadio);
+                        radio.setVisibility(View.GONE);
+                        try {
+                            icon.setImageDrawable(getPackageManager().getApplicationIcon(e.pkg));
+                        } catch (Throwable t) {
+                            icon.setImageResource(R.drawable.ic_launcher);
+                        }
+                        label.setText(e.label);
+                        return v;
+                    }
+                };
+        android.widget.ListView listView = new android.widget.ListView(this);
+        listView.setAdapter(adapter);
+        listView.setDividerHeight(0);
+        box.addView(listView, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, (int) dp(280)));
+
+        search.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            public void afterTextChanged(android.text.Editable s) {
+                String q = s.toString().trim().toLowerCase();
+                shown.clear();
+                for (AppListCache.Entry e : list0) {
+                    if (q.isEmpty() || e.label.toLowerCase().contains(q)
+                            || e.pkg.toLowerCase().contains(q)) shown.add(e);
+                }
+                adapter.notifyDataSetChanged();
+            }
+        });
+
+        android.app.AlertDialog picker = new android.app.AlertDialog.Builder(this)
+                .setTitle(title)
+                .setView(box)
+                .setNegativeButton(R.string.cancel, null)
+                .create();
+        try {
+            android.view.Window w = picker.getWindow();
+            if (w != null) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    w.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
+                } else {
+                    w.setType(WindowManager.LayoutParams.TYPE_PHONE);
+                }
+            }
+        } catch (Throwable ignored) { }
+        listView.setOnItemClickListener((parent, view, which, id) -> {
+            picker.dismiss();
+            onPick.accept(shown.get(which));
+        });
+        picker.show();
+    }
+
     private void launchPanelApp(String pkg, String cls) {
         try {
             Intent launch = new Intent(Intent.ACTION_MAIN)
@@ -3310,24 +3534,17 @@ public class FloatBallService extends Service
         } catch (Throwable ignored) {}
         final String label = appLabel;
         closeSidePanel();
-        // 「分屏打开」是实验室开关控制的：开了才在弹窗里出现
-        final String[] items = Prefs.isPanelSplitEnabled(this)
-                ? new String[]{
-                        getString(R.string.panel_app_open),
-                        getString(R.string.panel_app_float),
-                        getString(R.string.panel_app_split),
-                        getString(R.string.panel_app_info),
-                        getString(R.string.panel_app_remove)
-                }
-                : new String[]{
-                        getString(R.string.panel_app_open),
-                        getString(R.string.panel_app_float),
-                        getString(R.string.panel_app_info),
-                        getString(R.string.panel_app_remove)
-                };
+        final boolean wbOn = Prefs.isWorkbenchEntryEnabled(this);
+        List<String> itemList = new ArrayList<>();
+        itemList.add(getString(R.string.panel_app_open));
+        itemList.add(getString(R.string.panel_app_float));
+        if (wbOn) itemList.add(getString(R.string.panel_app_workbench));
+        itemList.add(getString(R.string.panel_app_info));
+        itemList.add(getString(R.string.panel_app_remove));
+        final String[] items = itemList.toArray(new String[0]);
         final String openText = getString(R.string.panel_app_open);
         final String floatText = getString(R.string.panel_app_float);
-        final String splitText = getString(R.string.panel_app_split);
+        final String wbText = getString(R.string.panel_app_workbench);
         final String infoText = getString(R.string.panel_app_info);
         android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
                 .setTitle(label)
@@ -3335,7 +3552,7 @@ public class FloatBallService extends Service
                     String it = items[which];
                     if (openText.equals(it)) launchPanelApp(pkg, cls);
                     else if (floatText.equals(it)) ActionRegistry.openInFloatWindow(this, pkg, cls);
-                    else if (splitText.equals(it)) ActionRegistry.trySplitByForeground(this, pkg);
+                    else if (wbOn && wbText.equals(it)) openWorkbenchWithPanelApp(pkg);
                     else if (infoText.equals(it)) openPanelAppInfo(pkg);
                     else removePanelApp(pkg, label);
                 })
@@ -3353,6 +3570,7 @@ public class FloatBallService extends Service
         } catch (Throwable ignored) {}
         dialog.show();
     }
+
 
     private void openPanelAppInfo(String pkg) {
         try {
@@ -3401,6 +3619,11 @@ public class FloatBallService extends Service
             addRow.setTag("add");
             addRowToAppCol(addRow, -1, true);
         } else {
+            // 实验室开关开时：应用列顶部放固定入口「分屏工作台」：纯图标、独占一行、居中
+            // （spanAll 行在双列网格跨满整行，单列本来就整行；行内 gravity 居中）
+            if (Prefs.isWorkbenchEntryEnabled(this)) {
+                addRowToAppCol(makeWorkbenchRow(), -1, true);
+            }
             for (AppListCache.Entry e : ordered) {
                 View row = makePanelAppRow(e.pkg, e.cls);
                 addRowToAppCol(row, row.getHeight(), false);
@@ -3414,6 +3637,8 @@ public class FloatBallService extends Service
                     this::enterPanelEditMode, panelEditIconScale());
             addRowToAppCol(editRow, -1, true);
         }
+        // 双列网格按孩子顺序重算行列号（头部插入 spanAll 行后旧公式会错行重叠）
+        assignGridSpecs();
         // 重建后重新应用图标反色（否则新增的 add/edit 图标不带 tint，白底上显示成白色）
         applyPanelStyle();
     }
@@ -3423,12 +3648,48 @@ public class FloatBallService extends Service
         if (panelCols >= 2 && panelAppCol instanceof android.widget.GridLayout) {
             int idx = panelAppCol.getChildCount(); // 尚未 add，当前数量即新格子序号
             row.setLayoutParams(buildGridLp(idx, spanAll, fallbackH));
+            row.setTag(spanAll ? "span-row" : row.getTag());
         } else if (panelAppCol instanceof LinearLayout) {
             row.setLayoutParams(new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     fallbackH > 0 ? fallbackH : (int) dp(40 * panelScale)));
         }
         panelAppCol.addView(row);
+    }
+
+    /**
+     * 双列网格按孩子顺序重算行列号：spanAll 行独占一行，其余两两一行。
+     * 旧公式 idx/2 在头部插入 spanAll 行时会让后面所有格子错行重叠（工作台入口插队就踩了），
+     * 改成顺序分配，插入/删除/拖拽重排后都正确。
+     */
+    private void assignGridSpecs() {
+        if (!(panelAppCol instanceof android.widget.GridLayout)) return;
+        int row = 0;
+        int col = 0;
+        for (int k = 0; k < panelAppCol.getChildCount(); k++) {
+            View child = panelAppCol.getChildAt(k);
+            android.widget.GridLayout.LayoutParams glp =
+                    (android.widget.GridLayout.LayoutParams) child.getLayoutParams();
+            if (glp == null) continue;
+            boolean spanAll = "span-row".equals(child.getTag());
+            if (spanAll) {
+                glp.columnSpec = android.widget.GridLayout.spec(0, 2);
+                glp.rowSpec = android.widget.GridLayout.spec(row);
+                glp.width = android.widget.GridLayout.LayoutParams.MATCH_PARENT;
+                row++;
+                col = 0;
+            } else {
+                glp.columnSpec = android.widget.GridLayout.spec(col, 1f);
+                glp.rowSpec = android.widget.GridLayout.spec(row);
+                glp.width = 0;
+                col++;
+                if (col >= 2) {
+                    col = 0;
+                    row++;
+                }
+            }
+            child.setLayoutParams(glp);
+        }
     }
 
     /** 构造双列格子的 LayoutParams：按序号定行列，spanAll 行跨满整行。 */
@@ -3450,12 +3711,8 @@ public class FloatBallService extends Service
     /** 拖动排序后：按新的子顺序重算每个格子的行列号（否则 GridLayout 视觉位置停在旧格）。 */
     private void reindexGridCells() {
         if (!(panelAppCol instanceof android.widget.GridLayout)) return;
-        for (int k = 0; k < panelAppCol.getChildCount(); k++) {
-            View child = panelAppCol.getChildAt(k);
-            boolean spanAll = !(child.getTag() instanceof AppListCache.Entry); // 末尾编辑/加号行跨列
-            int h = child.getLayoutParams() != null ? child.getLayoutParams().height : -1;
-            child.setLayoutParams(buildGridLp(k, spanAll, h));
-        }
+        // 行列号顺序重算（高度沿用现有 LayoutParams）
+        assignGridSpecs();
     }
 
     /** 双列时每个格子的宽度：面板宽度减去左右 padding 后平分。 */

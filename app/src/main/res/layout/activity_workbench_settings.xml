@@ -36,10 +36,10 @@
             android:padding="16dp">
 
             <com.google.android.material.materialswitch.MaterialSwitch
-                android:id="@+id/switchSplit"
+                android:id="@+id/switchWorkbench"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="@string/split_settings_switch" />
+                android:text="@string/switch_workbench_entry" />
 
             <TextView
                 style="@style/CaptionText"
@@ -47,7 +47,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
                 android:lineSpacingMultiplier="1.35"
-                android:text="@string/split_settings_summary" />
+                android:text="@string/workbench_entry_summary" />
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
         </top.saymzx.floatnavball.view.SoftShadowFrameLayout>
@@ -58,5 +58,5 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="18dp"
         android:lineSpacingMultiplier="1.35"
-        android:text="@string/split_settings_notice" />
+        android:text="@string/workbench_settings_notice" />
 </LinearLayout>

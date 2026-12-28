@@ -38,6 +38,11 @@ final class ShizukuShell {
 
     /** 建立持久 shell 会话。失败抛异常。 */
     static ShizukuShell open() throws Exception {
+        return openExec(new String[]{"sh"});
+    }
+
+    /** 以 shell 身份起任意命令的持久进程（spike 注入器用：app_process 跑我们的 dex）。 */
+    static ShizukuShell openExec(String[] argv) throws Exception {
         Class<?> shizuku = Class.forName("rikka.shizuku.Shizuku");
         Method require = shizuku.getDeclaredMethod("requireService");
         require.setAccessible(true);
@@ -45,8 +50,7 @@ final class ShizukuShell {
 
         Method newProcess = service.getClass().getMethod(
                 "newProcess", String[].class, String[].class, String.class);
-        Object remote = newProcess.invoke(service,
-                new String[]{"sh"}, null, null); // IRemoteProcess
+        Object remote = newProcess.invoke(service, argv, null, null); // IRemoteProcess
 
         Class<?> remoteProcClass = Class.forName("rikka.shizuku.ShizukuRemoteProcess");
         Constructor<?> ctor = remoteProcClass.getDeclaredConstructor(

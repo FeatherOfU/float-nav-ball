@@ -61,6 +61,19 @@
             </intent-filter>
         </activity>
 
+        <!-- 虚拟显示器工作台 spike 验证页（临时，验证完决定去留） -->
+        <activity
+            android:name=".VDisplaySpikeActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density"
+            android:exported="true"
+            android:label="${appLabel}" />
+
+        <!-- 分屏工作台（实验室）设置页 -->
+        <activity
+            android:name=".WorkbenchSettingsActivity"
+            android:exported="false"
+            android:label="${appLabel}" />
+
         <!-- 首次安装引导：导航方式二选一 -->
         <activity
             android:name=".OnboardingActivity"
@@ -141,12 +154,6 @@
             android:name=".MacroGroupEditActivity"
             android:exported="false"
             android:label="@string/macro_group_title" />
-
-        <!-- 分屏打开设置页（实验室） -->
-        <activity
-            android:name=".SplitSettingsActivity"
-            android:exported="false"
-            android:label="@string/lab_split" />
 
         <!-- 录屏授权中转：独立 task，避免把 App 主栈带到前台；弹完框即 finish -->
         <activity

@@ -867,15 +867,15 @@ public final class Prefs {
         return getRecordRoute(ctx) != RECORD_ROUTE_NONE;
     }
 
-    // ---- 分屏打开（实验室开关）----
-    public static final String KEY_PANEL_SPLIT = "panel_split_enabled";
+    // ---- 分屏工作台入口（实验室开关，默认关）----
+    public static final String KEY_WORKBENCH_ENTRY = "workbench_entry_enabled";
 
-    public static boolean isPanelSplitEnabled(Context ctx) {
-        return get(ctx).getBoolean(KEY_PANEL_SPLIT, false);
+    public static boolean isWorkbenchEntryEnabled(Context ctx) {
+        return get(ctx).getBoolean(KEY_WORKBENCH_ENTRY, false);
     }
 
-    public static void setPanelSplitEnabled(Context ctx, boolean v) {
-        get(ctx).edit().putBoolean(KEY_PANEL_SPLIT, v).apply();
+    public static void setWorkbenchEntryEnabled(Context ctx, boolean v) {
+        get(ctx).edit().putBoolean(KEY_WORKBENCH_ENTRY, v).apply();
     }
 
     private static float clamp(float v, float lo, float hi) {

@@ -6,24 +6,22 @@ import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.android.material.materialswitch.MaterialSwitch;
 
-/** 分屏打开（实验室）设置页：开关决定长按面板应用时弹窗里是否显示「分屏打开」。 */
-public class SplitSettingsActivity extends AppCompatActivity {
-
-    private MaterialSwitch swSplit;
+/** 分屏工作台（实验室）设置页：开关决定侧面板是否显示「分屏工作台」入口。 */
+public class WorkbenchSettingsActivity extends AppCompatActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setContentView(R.layout.activity_split_settings);
+        setContentView(R.layout.activity_workbench_settings);
         androidx.appcompat.app.ActionBar ab = getSupportActionBar();
         if (ab != null) {
-            ab.setTitle(R.string.lab_split);
+            ab.setTitle(R.string.lab_workbench);
             ab.setDisplayHomeAsUpEnabled(true);
         }
-        swSplit = findViewById(R.id.switchSplit);
-        swSplit.setChecked(Prefs.isPanelSplitEnabled(this));
-        swSplit.setOnCheckedChangeListener((v, c) ->
-                Prefs.setPanelSplitEnabled(this, c));
+        MaterialSwitch sw = findViewById(R.id.switchWorkbench);
+        sw.setChecked(Prefs.isWorkbenchEntryEnabled(this));
+        sw.setOnCheckedChangeListener((v, c) ->
+                Prefs.setWorkbenchEntryEnabled(this, c));
     }
 
     @Override

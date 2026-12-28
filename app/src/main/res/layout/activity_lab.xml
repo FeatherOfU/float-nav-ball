@@ -257,7 +257,7 @@
     </com.google.android.material.card.MaterialCardView>
         </top.saymzx.floatnavball.view.SoftShadowFrameLayout>
 
-    <!-- 分屏打开（实验室开关） -->
+
     <top.saymzx.floatnavball.view.SoftShadowFrameLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -269,7 +269,7 @@
             android:clipToPadding="false"
             android:padding="10dp">
         <com.google.android.material.card.MaterialCardView
-        android:id="@+id/rowSplit"
+        android:id="@+id/rowWorkbench"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:clickable="true"
@@ -296,13 +296,13 @@
                     style="@style/SectionTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="@string/lab_split" />
+                    android:text="@string/lab_workbench" />
                 <TextView
                     style="@style/CaptionText"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="@string/lab_split_desc" />
+                    android:text="@string/lab_workbench_desc" />
             </LinearLayout>
             <TextView
                 android:layout_width="wrap_content"
@@ -313,6 +313,7 @@
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
         </top.saymzx.floatnavball.view.SoftShadowFrameLayout>
+
 
     <!-- #24 操作录制 -->
     <top.saymzx.floatnavball.view.SoftShadowFrameLayout
