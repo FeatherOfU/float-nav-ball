@@ -43,6 +43,7 @@ public final class ActionRegistry {
     public static final String A_LAUNCH_APP = "launch_app";
     public static final String A_FLOAT_APP = "float_app";
     public static final String A_WORKBENCH = "workbench";
+    public static final String A_FORCE_ROTATE = "force_rotate";
     public static final String A_MACRO = "macro_play";
     public static final String A_MACRO_REC = "macro_record";
     public static final String A_TORCH = "torch";
@@ -91,6 +92,7 @@ public final class ActionRegistry {
             new Action(A_LAUNCH_APP, R.string.act_launch_app, R.drawable.ic_home, "home", 0, false),
             new Action(A_FLOAT_APP, R.string.act_float_app, R.drawable.ic_recents, "recents", 0, false),
             new Action(A_WORKBENCH, R.string.act_workbench, R.drawable.ic_recents, "recents", 0, false),
+            new Action(A_FORCE_ROTATE, R.string.act_force_rotate, R.drawable.ic_recents, "recents", 0, false),
         new Action(A_MACRO, R.string.act_macro, R.drawable.ic_recents, "recents", 0, false),
         new Action(A_MACRO_REC, R.string.act_macro_record, R.drawable.ic_recents, "recents", 0, false),
             new Action(A_TORCH, R.string.act_torch, R.drawable.ic_torch, "torch", 0, false),
@@ -130,15 +132,16 @@ public final class ActionRegistry {
         return ALL;
     }
 
-    /** Current list of available actions: the recording action only appears after a route is chosen in the lab; the workbench action only appears when the workbench switch is on. */
+    /** 当前可用的动作列表：录屏动作要在实验室选了路线才出现；工作台/强制旋转动作要在实验室开了开关才出现。 */
     public static List<Action> availableActions(Context ctx) {
         boolean record = Prefs.isRecordEnabled(ctx);
         boolean workbench = Prefs.isWorkbenchEntryEnabled(ctx);
-        if (record && workbench) return ALL;
+        boolean forceRotate = Prefs.isForceRotateEntryEnabled(ctx);
         List<Action> list = new ArrayList<>();
         for (Action a : ALL) {
             if (!record && A_SCREEN_RECORD.equals(a.id)) continue;
             if (!workbench && A_WORKBENCH.equals(a.id)) continue;
+            if (!forceRotate && A_FORCE_ROTATE.equals(a.id)) continue;
             list.add(a);
         }
         return list;
@@ -279,6 +282,11 @@ public final class ActionRegistry {
                     // 有 Service 在就走两段式选应用；否则（理论上到不了）直接进页面手动选
                     if (ctx instanceof FloatBallService) ((FloatBallService) ctx).showWorkbenchPicker();
                     else openWorkbench(ctx);
+                    break;
+                case A_FORCE_ROTATE:
+                    // 抓前台应用 → 弹 90°/270° → 进旋转容器；非 Service 上下文到不了这里
+                    if (ctx instanceof FloatBallService) ((FloatBallService) ctx).showForceRotateFlow();
+                    else Toast.makeText(ctx, R.string.nav_fail, Toast.LENGTH_SHORT).show();
                     break;
                 case A_MACRO:
                     if (param == null || param.isEmpty()) {

@@ -74,6 +74,21 @@
             android:exported="false"
             android:label="${appLabel}" />
 
+        <!-- 强制旋转（实验）：横屏容器 + VirtualDisplay 旋转铺满；独立 taskAffinity 保证单独一张卡（划卡即退）。
+             exported=true 是 spike 验证期惯例（同工作台 spike）：Android 14 shell 起不了非导出 Activity，adb 直启要它。 -->
+        <activity
+            android:name=".ForceRotateActivity"
+            android:taskAffinity="top.saymzx.floatnavball.force_rotate"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density"
+            android:exported="true"
+            android:label="${appLabel}" />
+
+        <!-- 强制旋转（实验室）设置页 -->
+        <activity
+            android:name=".ForceRotateSettingsActivity"
+            android:exported="false"
+            android:label="${appLabel}" />
+
         <!-- 首次安装引导：导航方式二选一 -->
         <activity
             android:name=".OnboardingActivity"

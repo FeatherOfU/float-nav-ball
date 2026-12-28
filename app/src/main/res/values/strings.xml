@@ -137,6 +137,19 @@
     <string name="wb_side_top">上</string>
     <string name="wb_side_bottom">下</string>
     <string name="workbench_need_shizuku">分屏工作台需要 Shizuku：请先在实验室 → 录屏设置里授权本应用</string>
+    <!-- 强制旋转（实验，旋转容器：前台竖屏应用旋转铺满） -->
+    <string name="lab_force_rotate">强制旋转</string>
+    <string name="lab_force_rotate_desc">把前台竖屏应用搬进虚拟屏旋转 90°/270° 铺满物理屏（盒子场景，需 Shizuku）</string>
+    <string name="switch_force_rotate_entry">显示强制旋转入口</string>
+    <string name="force_rotate_entry_summary">开启后，动作库出现「强制旋转」动作：触发时抓取当前前台应用，选 90°/270° 后搬进旋转容器铺满物理屏。应用会冷启动，退出容器即关闭。实验性功能，需要 Shizuku。</string>
+    <string name="force_rotate_settings_notice">实验性功能：依赖虚拟显示器与 shell 侧触摸注入，行为随系统版本可能变化。</string>
+    <string name="act_force_rotate">强制旋转（实验）</string>
+    <string name="force_rotate_angle_90">旋转 90°</string>
+    <string name="force_rotate_angle_270">旋转 270°</string>
+    <string name="force_rotate_need_shizuku">强制旋转需要 Shizuku：请先在实验室 → 录屏设置里授权本应用</string>
+    <string name="force_rotate_no_foreground">当前没有可旋转的前台应用</string>
+    <string name="force_rotate_vd_fail">虚拟显示器创建失败</string>
+    <string name="force_rotate_launch_fail">目标应用启动失败</string>
     <!-- 录屏（验证原型） -->
     <string name="screen_record_started">录屏已开始，再点一次结束</string>
     <string name="screen_record_stopped">录屏已保存到相册</string>

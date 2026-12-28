@@ -402,9 +402,13 @@ public class VDisplaySpikeActivity extends AppCompatActivity {
         // 就是全屏尺寸，避开「先有状态栏画布再重建」的二次链。手势滑出瞬时状态栏后自动回隐。
         androidx.core.view.WindowInsetsControllerCompat ics =
                 androidx.core.view.WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
-        ics.hide(androidx.core.view.WindowInsetsCompat.Type.statusBars());
+        // 盒子 One UI 实测：只 hide 状态栏不够，系统栏区被涂黑成上下黑边；
+        // 连导航栏一起 hide + 传统 FLAG_FULLSCREEN 兜底。手机 ColorOS 行为不变。
+        ics.hide(androidx.core.view.WindowInsetsCompat.Type.statusBars()
+                | androidx.core.view.WindowInsetsCompat.Type.navigationBars());
         ics.setSystemBarsBehavior(
                 androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN);
 
         root = new RootFrame(this);
         root.setBackgroundColor(0xFF101418);
@@ -415,9 +419,16 @@ public class VDisplaySpikeActivity extends AppCompatActivity {
         // 窗口挖孔/系统栏属性跟朝向走（applyWindowInsetsAttrs）；insets listener 常驻，
         // padding 按 horizontal 取 systemBars top/bottom（竖屏 0，横屏让状态栏/导航栏位）
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
+            // 盒子 One UI 实测黑边排查：padding 恒 0（edge-to-edge，系统栏盖在内容上=标准行为），
+            // 让位逻辑取消；诊断日志留一条看 inset 报告值。
             androidx.core.graphics.Insets sb = insets.getInsets(
                     androidx.core.view.WindowInsetsCompat.Type.systemBars());
-            v.setPadding(0, sb.top, 0, sb.bottom);
+            if (sb.top > 0 || sb.bottom > 0) {
+                Log.i(TAG, "[insets] top=" + sb.top + " bottom=" + sb.bottom
+                        + " vis=" + insets.isVisible(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+                        + "/" + insets.isVisible(androidx.core.view.WindowInsetsCompat.Type.navigationBars()));
+            }
+            v.setPadding(0, 0, 0, 0);
             return insets;
         });
         applyWindowInsetsAttrs();
@@ -613,9 +624,10 @@ public class VDisplaySpikeActivity extends AppCompatActivity {
             rx = 0;
             ry = 0;
         }
-        if (pose == Pose.SPLIT) {
-            // SPLIT 任务窗顶锚 (0,0)：两 pane 的 buffer 内容都在顶边区域；
-            // 下半/右半的摆放靠 translation（tx/ty = 场景原点 - 0）。
+        if (pose == Pose.SPLIT || pose == Pose.FOCUS_L || pose == Pose.FOCUS_R) {
+            // SPLIT/FOCUS 任务窗顶锚 (0,0)：buffer 内容都在顶边区域，摆放靠 translation。
+            // v90：FOCUS 姿态任务窗高度让位露边条+中缝（见 paneBoundsRect），buffer 顶区域
+            // 整块摆到中缝下方；修「焦点应用顶部 210px 被露边条/中缝盖住」的裁切观感。
             rx = 0;
             ry = 0;
         }
@@ -718,7 +730,8 @@ public class VDisplaySpikeActivity extends AppCompatActivity {
         uiHandler.post(animStep);
     }
 
-    /** 该 pane 在当前姿态下的任务窗 bounds：SPLIT=半幅但顶锚 (0,0,w,h)，FOCUS=全画布。
+    /** 该 pane 在当前姿态下的任务窗 bounds：SPLIT=半幅但顶锚 (0,0,w,h)，
+     *  FOCUS=全宽顶锚 (0,0,w,h-露边条-中缝)（v90：高度让位，应用整页落在中缝下方）。
      *  顶锚原因（v65 实机 dumpsys 实锤）：ColorOS 私有显示上带偏移的 freeform 窗口
      *  surface 退化 [0,0][0,0] 不合成（便签放下半黑屏）；(0,0) 起窗稳定。
      *  下半/右半的摆放改由裁切窗 translation 实现（buffer 取顶边区域）。 */
@@ -733,7 +746,7 @@ public class VDisplaySpikeActivity extends AppCompatActivity {
             int[] sc = p == paneL ? lr : rr;
             return new int[]{0, 0, sc[2], sc[3]};
         }
-        return new int[]{0, 0, sw, sh};
+        return new int[]{0, 0, sw, sh - peekPx - seamPx};
     }
 
     /** 任务窗 bounds 跟姿态：变了就重拉本 pane（白底图标遮罩盖过程）。返回本次是否变化。

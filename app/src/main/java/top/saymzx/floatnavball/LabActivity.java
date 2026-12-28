@@ -27,6 +27,8 @@ public class LabActivity extends AppCompatActivity {
                 startActivity(new Intent(this, RecordSettingsActivity.class)));
         findViewById(R.id.rowWorkbench).setOnClickListener(v ->
                 startActivity(new Intent(this, WorkbenchSettingsActivity.class)));
+        findViewById(R.id.rowForceRotate).setOnClickListener(v ->
+                startActivity(new Intent(this, ForceRotateSettingsActivity.class)));
         findViewById(R.id.rowMacro).setOnClickListener(v ->
                 startActivity(new Intent(this, MacroActivity.class)));
     }

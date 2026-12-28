@@ -119,6 +119,8 @@ public class FloatBallService extends Service
     public static final String ACTION_MACRO_HIDE = "top.saymzx.floatnavball.MACRO_HIDE";
     public static final String ACTION_MACRO_SHOW = "top.saymzx.floatnavball.MACRO_SHOW";
     public static final String ACTION_MACRO_CTL = "top.saymzx.floatnavball.MACRO_CTL";
+    /** 强制旋转调试入口（仅同包可发）：走 startForceRotate 真实路径，adb 验证换会话用。 */
+    public static final String ACTION_FORCE_ROTATE = "top.saymzx.floatnavball.FORCE_ROTATE";
     // 通知栏「重新显示悬浮球」动作：把球重新显示出来（不用回主页）
     public static final String ACTION_SHOW_BALL = "top.saymzx.floatnavball.action.SHOW_BALL";
     // 定时/Job 兜底拉起用：服务其实还活着时收到它直接忽略，避免重复 showBall
@@ -533,6 +535,11 @@ public class FloatBallService extends Service
         }
         if (intent != null && ACTION_MACRO_CTL.equals(intent.getAction())) {
             showMacroControl();
+            return START_STICKY;
+        }
+        if (intent != null && ACTION_FORCE_ROTATE.equals(intent.getAction())) {
+            startForceRotate(intent.getStringExtra(ForceRotateActivity.EXTRA_PKG),
+                    intent.getIntExtra(ForceRotateActivity.EXTRA_DEG, 90));
             return START_STICKY;
         }
         if (intent != null && ACTION_SHOW_BALL.equals(intent.getAction())) {
@@ -3418,6 +3425,81 @@ public class FloatBallService extends Service
             Intent i = new Intent(this, VDisplaySpikeActivity.class);
             i.putExtra(VDisplaySpikeActivity.EXTRA_PKG_A, pkgA);
             i.putExtra(VDisplaySpikeActivity.EXTRA_PKG_B, pkgB);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (Throwable t) {
+            Toast.makeText(this, R.string.launch_fail, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    /**
+     * 强制旋转（实验）流程：抓当前前台应用 → 弹 90°/270° → 进旋转容器。
+     * 前台判定放后台线程（Shizuku dumpsys 有百毫秒级延迟，别冻点击）。
+     */
+    public void showForceRotateFlow() {
+        if (!ShizukuShell.available()) {
+            Toast.makeText(this, R.string.force_rotate_need_shizuku, Toast.LENGTH_LONG).show();
+            return;
+        }
+        new Thread(() -> {
+            String fg = currentForegroundPackage();
+            android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+            if (fg == null || fg.equals(getPackageName()) || isLauncherPackage(fg)) {
+                main.post(() -> Toast.makeText(this, R.string.force_rotate_no_foreground,
+                        Toast.LENGTH_SHORT).show());
+            } else {
+                final String target = fg;
+                main.post(() -> showForceRotateAnglePicker(target));
+            }
+        }, "fr-fg-detect").start();
+    }
+
+    /** 90°/270° 方向选择弹窗（从 Service 弹必须悬浮窗类型，同 showAppPickerDialog 范式）。 */
+    private void showForceRotateAnglePicker(final String pkg) {
+        final String[] items = {
+                getString(R.string.force_rotate_angle_90),
+                getString(R.string.force_rotate_angle_270)
+        };
+        android.app.AlertDialog dlg = new android.app.AlertDialog.Builder(this)
+                .setTitle(R.string.act_force_rotate)
+                .setItems(items, (d, which) -> startForceRotate(pkg, which == 0 ? 90 : 270))
+                .setNegativeButton(R.string.cancel, null)
+                .create();
+        try {
+            android.view.Window w = dlg.getWindow();
+            if (w != null) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    w.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
+                } else {
+                    w.setType(WindowManager.LayoutParams.TYPE_PHONE);
+                }
+            }
+        } catch (Throwable ignored) { }
+        dlg.show();
+    }
+
+    /** 起旋转容器：把 pkg 搬进 VirtualDisplay，按 deg 旋转铺满物理屏。 */
+    private void startForceRotate(String pkg, int deg) {
+        // 容器已在后台存活：进程内换会话（同进程静态引用直接调）。不赌 WM 启动/投递语义——
+        // 盒子实测 NEW_TASK 与 CLEAR_TOP 都走 task-to-front 通道、intent 落不到实例上，
+        // 旧会话画面会冒充新目标（主人 2026-12-28 触发 B站 见到 TapTap 实锤）。
+        ForceRotateActivity cur = ForceRotateActivity.current;
+        if (cur != null && !cur.isFinishing() && cur.swapSession(pkg, deg)) {
+            // 会话换完但容器还在后台：把任务拉回前台。fresh 路径靠 startActivity 带前台，
+            // swap 路径不补这一步主人看到的就是桌面——目标应用被 swap 的 force-stop 从真屏
+            // 杀掉、新 VD 里的它又藏在不可见容器里（主人 2026-12-28 实测：换 B 直接回桌面）。
+            // intent 投递语义无所谓（会话已进程内换完），这里只要 task-to-front。
+            try {
+                Intent bring = new Intent(this, ForceRotateActivity.class);
+                bring.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(bring);
+            } catch (Throwable ignored) { }
+            return;
+        }
+        try {
+            Intent i = new Intent(this, ForceRotateActivity.class);
+            i.putExtra(ForceRotateActivity.EXTRA_PKG, pkg);
+            i.putExtra(ForceRotateActivity.EXTRA_DEG, deg);
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(i);
         } catch (Throwable t) {

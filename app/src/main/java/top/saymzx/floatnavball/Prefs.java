@@ -878,6 +878,17 @@ public final class Prefs {
         get(ctx).edit().putBoolean(KEY_WORKBENCH_ENTRY, v).apply();
     }
 
+    // ---- 强制旋转入口（实验室开关，默认关）----
+    public static final String KEY_FORCE_ROTATE_ENTRY = "force_rotate_entry_enabled";
+
+    public static boolean isForceRotateEntryEnabled(Context ctx) {
+        return get(ctx).getBoolean(KEY_FORCE_ROTATE_ENTRY, false);
+    }
+
+    public static void setForceRotateEntryEnabled(Context ctx, boolean v) {
+        get(ctx).edit().putBoolean(KEY_FORCE_ROTATE_ENTRY, v).apply();
+    }
+
     private static float clamp(float v, float lo, float hi) {
         return Math.max(lo, Math.min(hi, v));
     }
