@@ -183,10 +183,16 @@ public class VDisplaySpikeActivity extends AppCompatActivity {
                 canvasH = h;
                 Log.i(TAG, "[" + name + "] display id=" + displayId + " " + w + "x" + h);
                 ensureInjectorAsync();
-                if (lastComponent != null) relaunchOnNewDisplay();
-                else schedulePaneUnmask(120);
+                // v91：遮罩提前——虚拟显示建成即上白底遮罩，不等 relaunch 线程的
+                // injector 就绪（进程被杀后开场需重建注入器，实测黑窗 ~1.2s）。
+                // maskPane/showMask 幂等，relaunch 线程里那次 post 保留作双保险。
+                if (lastComponent != null) {
+                    uiHandler.post(() -> maskPane(Pane.this));
+                    relaunchOnNewDisplay();
+                } else schedulePaneUnmask(120);
             } catch (Throwable t) {
                 Log.e(TAG, "[" + name + "] createVirtualDisplay failed", t);
+                schedulePaneUnmask(120);
             }
         }
 
@@ -919,6 +925,12 @@ public class VDisplaySpikeActivity extends AppCompatActivity {
     /** 优雅退出（红标）：先杀两 pane 任务 + sweep 清 recents 孤儿卡，再 finish。 */
     private void exitWorkbench() {
         Log.i(TAG, "[exit] graceful exit workbench");
+        // v91：点红标即满幅白遮罩先上（root 白底盖中缝条/露边条 + 两 pane 白遮罩带图标），
+        // 盖住 killdisp/sweep/800ms finish 等待链——此前这段露 root 暗底 = 退出前闪黑。
+        root.setBackgroundColor(0xFFFFFFFF);
+        seam.setVisibility(View.GONE);
+        maskPane(paneL);
+        maskPane(paneR);
         for (Pane p : new Pane[]{paneL, paneR}) {
             String pkg = pkgOf(p);
             if (!pkg.isEmpty() && p.displayId >= 0 && injectorReady) {
