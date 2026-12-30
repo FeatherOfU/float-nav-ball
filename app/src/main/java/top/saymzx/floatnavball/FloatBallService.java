@@ -1708,6 +1708,8 @@ public class FloatBallService extends Service
             row.setBackground(bg);
             // v166 对称收边：行内边距归零，左右视觉边距靠 margin 配平（× 图形只占盒一半）
             row.setPadding(0, (int) dp(4), 0, (int) dp(4));
+            // v171：两态统一高度，录制中（× 收起）时不塌下去
+            row.setMinimumHeight((int) dp(36));
 
             macroCtlDot = new View(this);
             GradientDrawable dot = new GradientDrawable();
@@ -1808,8 +1810,19 @@ public class FloatBallService extends Service
     private void updateMacroControl() {
         if (macroCtlView == null) return;
         boolean rec = MacroRecorder.isRecording();
-        if (macroCtlText != null) macroCtlText.setText(rec ? "■ 结束录制" : "开始录制");
-        if (macroCtlDot != null) macroCtlDot.setVisibility(rec ? View.GONE : View.VISIBLE);
+        if (macroCtlText != null) macroCtlText.setText(rec ? "结束录制" : "开始录制");
+        if (macroCtlDot != null) {
+            // v171：前导图标随状态变——未录绿圆点 / 录制中红方块（同尺寸），文字不再带 ■
+            GradientDrawable dotBg = new GradientDrawable();
+            if (rec) {
+                dotBg.setColor(0xFFEF5350);
+                dotBg.setCornerRadius(dp(2));
+            } else {
+                dotBg.setShape(GradientDrawable.OVAL);
+                dotBg.setColor(0xFF43A047);
+            }
+            macroCtlDot.setBackground(dotBg);
+        }
         if (macroCtlClose != null) macroCtlClose.setVisibility(rec ? View.GONE : View.VISIBLE);
     }
 

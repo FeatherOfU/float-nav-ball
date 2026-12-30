@@ -18,49 +18,65 @@
             android:paddingTop="10dp"
             android:paddingBottom="96dp"> android:clipChildren="false" android:clipToPadding="false"
 
+            <!-- v170：顶部标签 宏/组合（激活半段深色填充，样式在 Java 里上） -->
+            <LinearLayout
+                android:id="@+id/macroTabs"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <TextView
+                    android:id="@+id/macroTabMacro"
+                    android:layout_width="0dp"
+                    android:layout_height="38dp"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:text="@string/macro_tab_macro"
+                    android:textSize="15sp" />
+
+                <TextView
+                    android:id="@+id/macroTabGroup"
+                    android:layout_width="0dp"
+                    android:layout_height="38dp"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:text="@string/macro_tab_group"
+                    android:textSize="15sp" />
+            </LinearLayout>
+
+            <!-- v169：备份全部链接放左，使用说明放右，左右呼应 -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
                 android:gravity="center_vertical">
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnMacroRecord"
+                <TextView
+                    android:id="@+id/macroBackupAll"
                     android:layout_width="0dp"
-                    android:layout_height="50dp"
-                    android:layout_weight="1.6"
-                    android:text="@string/macro_record"
-                    android:textSize="16sp"
-                    app:cornerRadius="26dp" />
-
-                <Space
-                    android:layout_width="10dp"
-                    android:layout_height="1dp" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnMacroGroups"
-                    style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-                    android:layout_width="0dp"
-                    android:layout_height="50dp"
+                    android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="@string/macro_group_title"
-                    android:textSize="15sp"
-                    app:cornerRadius="26dp"
-                    app:strokeColor="#CFD4DA" />
-            </LinearLayout>
+                    android:paddingStart="4dp"
+                    android:paddingTop="8dp"
+                    android:paddingEnd="8dp"
+                    android:paddingBottom="6dp"
+                    android:text="@string/macro_backup_all_link"
+                    android:textColor="@color/text_tertiary"
+                    android:textSize="12sp" />
 
-            <TextView
-                android:id="@+id/macroHelp"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_gravity="end"
-                android:paddingStart="8dp"
-                android:paddingTop="8dp"
-                android:paddingEnd="4dp"
-                android:paddingBottom="6dp"
-                android:text="@string/macro_help_link"
-                android:textColor="@color/text_tertiary"
-                android:textSize="12sp" />
+                <TextView
+                    android:id="@+id/macroHelp"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:paddingStart="8dp"
+                    android:paddingTop="8dp"
+                    android:paddingEnd="4dp"
+                    android:paddingBottom="6dp"
+                    android:text="@string/macro_help_link"
+                    android:textColor="@color/text_tertiary"
+                    android:textSize="12sp" />
+            </LinearLayout>
 
             <LinearLayout
                 android:id="@+id/macroList"
@@ -69,6 +85,17 @@
                 android:orientation="vertical" />
         </LinearLayout>
     </ScrollView>
+
+    <!-- v170：左下创建 FAB（宏标签=去录制，组合标签=新建组合），样式同右下导入 FAB -->
+    <ImageView
+        android:id="@+id/btnMacroPlus"
+        android:layout_width="56dp"
+        android:layout_height="56dp"
+        android:layout_gravity="bottom|start"
+        android:layout_margin="20dp"
+        android:padding="16dp"
+        android:scaleType="centerInside"
+        android:contentDescription="@string/macro_record" />
 
     <ImageView
         android:id="@+id/btnMacroImportFab"

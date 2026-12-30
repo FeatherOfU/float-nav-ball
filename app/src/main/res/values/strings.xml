@@ -538,6 +538,12 @@
     <string name="macro_group_choose_title">选择器步骤</string>
     <string name="macro_group_choose_active">生效：%1$s</string>
     <string name="macro_group_choose_none">未点亮子步骤</string>
+    <string name="macro_backup_all_link">备份全部</string>
+    <string name="macro_backup_all">备份全部</string>
+    <string name="macro_export_all">导出全部（宏+组合）</string>
+    <string name="macro_import_all">导入全部（增量追加）</string>
+    <string name="macro_tab_macro">宏</string>
+    <string name="macro_tab_group">组合</string>
     <string name="macro_group_fail_mode">步骤失败时</string>
     <string name="macro_group_fail_skip">跳过，继续后面的步骤</string>
     <string name="macro_group_fail_abort">中止并结束回放</string>

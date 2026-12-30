@@ -39,7 +39,11 @@ public class MacroActivity extends AppCompatActivity {
     private static final int MENU_EXPORT = 2;
 
     private LinearLayout listBox;
-    private Button recordBtn;
+    private android.widget.TextView tabMacro;
+    private android.widget.TextView tabGroup;
+    private boolean groupMode = false;
+    private boolean gSelecting = false;
+    private final java.util.LinkedHashSet<String> gSelected = new java.util.LinkedHashSet<>();
     private String pendingExportJson = null;
     private boolean selecting = false;
     private final java.util.LinkedHashSet<String> selected = new java.util.LinkedHashSet<>();
@@ -57,10 +61,25 @@ public class MacroActivity extends AppCompatActivity {
             ab.setDisplayHomeAsUpEnabled(true);
         }
         listBox = findViewById(R.id.macroList);
-        recordBtn = findViewById(R.id.btnMacroRecord);
-        recordBtn.setOnClickListener(v -> startRecord());
-        findViewById(R.id.btnMacroGroups).setOnClickListener(v ->
-                startActivity(new android.content.Intent(this, MacroGroupActivity.class)));
+        // v170：顶部标签 宏/组合 + 左下创建 FAB（宏标签=去录制，组合标签=新建组合）
+        android.widget.LinearLayout tabsBox = findViewById(R.id.macroTabs);
+        // v173：一体分段控件——外框白底+灰描边，选中半边是内嵌深色胶囊
+        tabsBox.setBackground(roundBg(0xFFFFFFFF, 16, 0xFFCFD4DA));
+        tabsBox.setPadding(dp(3), dp(3), dp(3), dp(3));
+        tabMacro = findViewById(R.id.macroTabMacro);
+        tabGroup = findViewById(R.id.macroTabGroup);
+        tabMacro.setOnClickListener(v -> setMode(false));
+        tabGroup.setOnClickListener(v -> setMode(true));
+        android.widget.ImageView plus = findViewById(R.id.btnMacroPlus);
+        plus.setImageDrawable(androidx.core.content.ContextCompat.getDrawable(this, IconSet.resolve(this, "add")));
+        plus.setColorFilter(0xFFFFFFFF);
+        plus.setBackground(roundBg(0xFF56606E, 28, 0));
+        plus.setOnClickListener(v -> {
+            if (groupMode) startActivity(new Intent(this, MacroGroupEditActivity.class));
+            else startRecord();
+        });
+        // v169：备份全部（一键导出/导入全部宏+组合）
+        findViewById(R.id.macroBackupAll).setOnClickListener(v -> showBackupSheet());
         findViewById(R.id.macroHelp).setOnClickListener(v -> new AlertDialog.Builder(this)
                 .setTitle(R.string.macro_help_title)
                 .setMessage(R.string.macro_help_text)
@@ -140,10 +159,9 @@ public class MacroActivity extends AppCompatActivity {
     }
 
     private void refresh() {
-        if (recordBtn != null) {
-            recordBtn.setText(MacroRecorder.isRecording() ? R.string.macro_recording_hint : R.string.macro_record);
-        }
+        applyTabs();
         listBox.removeAllViews();
+        if (groupMode) { refreshGroups(); return; }
         List<JSONObject> list = MacroStore.list(this);
         if (selecting) {
             java.util.HashSet<String> alive = new java.util.HashSet<>();
@@ -240,6 +258,7 @@ public class MacroActivity extends AppCompatActivity {
     @Override
     public void onBackPressed() {
         if (selecting) { exitSelecting(); return; }
+        if (gSelecting) { exitGroupSelecting(); return; }
         super.onBackPressed();
     }
 
@@ -394,6 +413,42 @@ public class MacroActivity extends AppCompatActivity {
                 })
                 .setNegativeButton(R.string.macro_cancel, null)
                 .show();
+    }
+
+    /** v169：备份全部入口：弹导出/导入两项。导出=全部宏+全部组合一个 JSON；导入走现有链路（增量追加）。 */
+    private void showBackupSheet() {
+        final String[] items = {
+                getString(R.string.macro_export_all),
+                getString(R.string.macro_import_all)
+        };
+        new AlertDialog.Builder(this).setTitle(R.string.macro_backup_all)
+                .setItems(items, (d, w) -> {
+                    if (w == 0) exportAll();
+                    else startImport();
+                })
+                .setNegativeButton(R.string.macro_cancel, null)
+                .show();
+    }
+
+    private void exportAll() {
+        List<JSONObject> macros = MacroStore.list(this);
+        List<JSONObject> groups = MacroStore.listGroups(this);
+        if (macros.isEmpty() && groups.isEmpty()) {
+            Toast.makeText(this, R.string.macro_none, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            pendingExportJson = MacroTransfer.buildExport(this, macros, groups);
+            Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("application/json");
+            i.putExtra(Intent.EXTRA_TITLE, "navball_macros_all_" +
+                    new SimpleDateFormat("yyyyMMdd_HHmm", Locale.getDefault()).format(new Date()) + ".json");
+            startActivityForResult(i, REQ_MACRO_EXPORT);
+        } catch (Throwable t) {
+            Toast.makeText(this, getString(R.string.macro_export_fail, String.valueOf(t.getMessage())),
+                    Toast.LENGTH_LONG).show();
+        }
     }
 
     /** v161：运行不直接跑，经 Service 弹运行确认浮窗（可拖动，点绿三角才开始回放）。 */
@@ -579,6 +634,233 @@ public class MacroActivity extends AppCompatActivity {
             Toast.makeText(this, getString(R.string.macro_import_done2, r[0], r[1]), Toast.LENGTH_SHORT).show();
         } catch (Throwable t) {
             Toast.makeText(this, getString(R.string.macro_import_fail, String.valueOf(t.getMessage())),
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    // ---------------- v170 组合标签：列表逻辑从旧组合页搬来 ----------------
+
+    private void setMode(boolean group) {
+        if (groupMode == group) return;
+        groupMode = group;
+        gSelecting = false;
+        gSelected.clear();
+        refresh();
+    }
+
+    private void applyTabs() {
+        if (tabMacro == null) return;
+        styleTab(tabMacro, !groupMode);
+        styleTab(tabGroup, groupMode);
+    }
+
+    private void styleTab(android.widget.TextView t, boolean active) {
+        t.setTextColor(active ? 0xFFFFFFFF : 0xFF676D77);
+        t.setTextSize(15f);
+        t.setGravity(Gravity.CENTER);
+        // v173：选中半边内嵌深色胶囊，未选中透明（外框由容器出，一体感）
+        t.setBackground(roundBg(active ? 0xFF56606E : 0x00000000, 13, 0));
+    }
+
+    private void exitGroupSelecting() {
+        gSelecting = false;
+        gSelected.clear();
+        refresh();
+    }
+
+    private void refreshGroups() {
+        List<JSONObject> list = MacroStore.listGroups(this);
+        if (gSelecting) {
+            java.util.HashSet<String> alive = new java.util.HashSet<>();
+            for (JSONObject g : list) alive.add(g.optString("id"));
+            gSelected.retainAll(alive);
+            if (gSelected.isEmpty()) gSelecting = false;
+        }
+        if (gSelecting) listBox.addView(gBuildSelectBar(list));
+        if (list.isEmpty()) {
+            listBox.addView(gBuildEmptyState());
+            return;
+        }
+        for (JSONObject g : list) listBox.addView(gBuildRow(g));
+    }
+
+    private View gBuildSelectBar(final List<JSONObject> list) {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(4), 0, dp(0), dp(10));
+
+        TextView cnt = new TextView(this);
+        cnt.setText(getString(R.string.macro_selected_count, gSelected.size()));
+        cnt.setTextSize(14f);
+        cnt.setTextColor(0xFF1C1E23);
+        bar.addView(cnt, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView all = barBtn(getString(R.string.macro_select_all), 0xFF56606E);
+        all.setOnClickListener(v -> {
+            for (JSONObject g : list) gSelected.add(g.optString("id"));
+            refresh();
+        });
+        bar.addView(all);
+
+        TextView exp = barBtn(getString(R.string.macro_export), 0xFF56606E);
+        exp.setOnClickListener(v -> gExportSelected());
+        bar.addView(exp);
+
+        TextView del = barBtn(getString(R.string.macro_delete), 0xFFC8473B);
+        del.setOnClickListener(v -> gDeleteSelected());
+        bar.addView(del);
+
+        TextView cancel = barBtn(getString(R.string.macro_cancel), 0xFF676D77);
+        cancel.setOnClickListener(v -> exitGroupSelecting());
+        bar.addView(cancel);
+        return bar;
+    }
+
+    private void gExportSelected() {
+        List<JSONObject> sel = new ArrayList<>();
+        for (JSONObject g : MacroStore.listGroups(this)) {
+            if (gSelected.contains(g.optString("id"))) sel.add(g);
+        }
+        if (sel.isEmpty()) {
+            Toast.makeText(this, R.string.macro_export_none, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            pendingExportJson = MacroTransfer.buildExport(this, new ArrayList<>(), sel);
+            Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("application/json");
+            i.putExtra(Intent.EXTRA_TITLE, "navball_macros_" +
+                    new SimpleDateFormat("yyyyMMdd_HHmm", Locale.getDefault()).format(new Date()) + ".json");
+            startActivityForResult(i, REQ_MACRO_EXPORT);
+        } catch (Throwable t) {
+            Toast.makeText(this, getString(R.string.macro_export_fail, String.valueOf(t.getMessage())),
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void gDeleteSelected() {
+        final List<JSONObject> sel = new ArrayList<>();
+        for (JSONObject g : MacroStore.listGroups(this)) {
+            if (gSelected.contains(g.optString("id"))) sel.add(g);
+        }
+        if (sel.isEmpty()) return;
+        new AlertDialog.Builder(this)
+                .setTitle(getString(R.string.macro_group_batch_delete_confirm, sel.size()))
+                .setPositiveButton(R.string.macro_delete, (d, w) -> {
+                    for (JSONObject g : sel) MacroStore.removeGroup(this, g.optString("id"));
+                    exitGroupSelecting();
+                })
+                .setNegativeButton(R.string.macro_cancel, null)
+                .show();
+    }
+
+    private View gBuildEmptyState() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setPadding(dp(20), dp(30), dp(20), dp(30));
+        box.setBackground(roundBg(0xFFFFFFFF, 20, 0xFFE9EBEF));
+        TextView t = new TextView(this);
+        t.setText(R.string.macro_group_none);
+        t.setTextSize(15f);
+        t.setTextColor(0xFF676D77);
+        box.addView(t);
+        return shadowWrap(box);
+    }
+
+    private View gBuildRow(final JSONObject g) {
+        final String id = g.optString("id");
+        final boolean sel = gSelecting && gSelected.contains(id);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(14), dp(14), dp(10), dp(14));
+        box.setBackground(roundBg(sel ? 0xFFE3E7EC : 0xFFFFFFFF, 18, sel ? 0xFF56606E : 0xFFE9EBEF));
+        SoftShadowFrameLayout wrap = shadowWrap(box);
+        ((LinearLayout.LayoutParams) wrap.getLayoutParams())
+                .setMargins(-dp(10), -dp(10), -dp(10), dp(2));
+
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+
+        LinearLayout left = new LinearLayout(this);
+        left.setOrientation(LinearLayout.VERTICAL);
+        top.addView(left, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView name = new TextView(this);
+        name.setText(MacroStore.name(g));
+        name.setTextSize(16f);
+        name.setTextColor(0xFF1C1E23);
+        left.addView(name);
+
+        JSONArray steps = g.optJSONArray("steps");
+        int n = steps == null ? 0 : steps.length();
+        int repeat = MacroStore.repeat(g);
+        String rep = repeat == 0 ? getString(R.string.macro_row_infinite) : (repeat + " 次");
+        TextView info = new TextView(this);
+        info.setText(getString(R.string.macro_group_info, n, rep, MacroStore.interval(g)));
+        info.setTextSize(12f);
+        info.setTextColor(0xFF676D77);
+        info.setPadding(0, dp(4), 0, 0);
+        left.addView(info);
+
+        if (gSelecting) {
+            TextView chk = new TextView(this);
+            chk.setText(sel ? "✓" : "○");
+            chk.setTextSize(18f);
+            chk.setTextColor(0xFF56606E);
+            chk.setPadding(dp(10), dp(4), dp(10), dp(4));
+            top.addView(chk);
+        } else {
+            top.addView(iconBtn("play", 0xFF43A047, v -> requestRunConfirm("g:" + id)));
+            top.addView(iconBtn("edit", 0xFF676D77, v -> {
+                Intent i = new Intent(this, MacroGroupEditActivity.class);
+                i.putExtra("groupId", id);
+                startActivity(i);
+            }));
+            top.addView(iconBtn("export", 0xFF676D77, v -> gDoExportOne(g)));
+            top.addView(iconBtn("delete", 0xFFC8473B, v -> new AlertDialog.Builder(this)
+                    .setTitle(getString(R.string.macro_confirm_delete, MacroStore.name(g)))
+                    .setPositiveButton(R.string.macro_delete, (dd, ww) -> {
+                        MacroStore.removeGroup(this, id);
+                        refresh();
+                    })
+                    .setNegativeButton(R.string.macro_cancel, null)
+                    .show()));
+        }
+
+        box.addView(top);
+
+        box.setOnLongClickListener(v -> {
+            if (!gSelecting) { gSelecting = true; gSelected.clear(); }
+            if (!gSelected.remove(id)) gSelected.add(id);
+            refresh();
+            return true;
+        });
+        box.setOnClickListener(v -> {
+            if (gSelecting) {
+                if (!gSelected.remove(id)) gSelected.add(id);
+                refresh();
+            }
+        });
+        return wrap;
+    }
+
+    private void gDoExportOne(JSONObject g) {
+        List<JSONObject> one = new ArrayList<>();
+        one.add(g);
+        try {
+            pendingExportJson = MacroTransfer.buildExport(this, new ArrayList<>(), one);
+            Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("application/json");
+            i.putExtra(Intent.EXTRA_TITLE, "navball_macros_" +
+                    new SimpleDateFormat("yyyyMMdd_HHmm", Locale.getDefault()).format(new Date()) + ".json");
+            startActivityForResult(i, REQ_MACRO_EXPORT);
+        } catch (Throwable t) {
+            Toast.makeText(this, getString(R.string.macro_export_fail, String.valueOf(t.getMessage())),
                     Toast.LENGTH_LONG).show();
         }
     }
