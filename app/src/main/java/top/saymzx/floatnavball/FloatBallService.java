@@ -116,6 +116,8 @@ public class FloatBallService extends Service
     public static final String ACTION_PREVIEW_HIDE = "top.saymzx.floatnavball.PREVIEW_HIDE";
     public static final String ACTION_PREVIEW_REFRESH = "top.saymzx.floatnavball.PREVIEW_REFRESH";
     public static final String ACTION_REFRESH_ICONS = "top.saymzx.floatnavball.REFRESH_ICONS";
+    public static final String ACTION_BALL_SHADOW_REFRESH = "top.saymzx.floatnavball.BALL_SHADOW_REFRESH";
+    public static final String ACTION_COMPONENT_SHADOW_REFRESH = "top.saymzx.floatnavball.COMPONENT_SHADOW_REFRESH";
     public static final String ACTION_MACRO_HIDE = "top.saymzx.floatnavball.MACRO_HIDE";
     public static final String ACTION_MACRO_SHOW = "top.saymzx.floatnavball.MACRO_SHOW";
     public static final String ACTION_MACRO_CTL = "top.saymzx.floatnavball.MACRO_CTL";
@@ -517,6 +519,16 @@ public class FloatBallService extends Service
         if (intent != null && ACTION_PREVIEW_REFRESH.equals(intent.getAction())) {
             String kind = intent.getStringExtra(EXTRA_PREVIEW_KIND);
             refreshPreview(kind);
+            return START_STICKY;
+        }
+        // v155 修：分支误嵌进 REFRESH_ICONS 块内致永不可达（v154 日志实锤），提为平行分支
+        if (intent != null && ACTION_BALL_SHADOW_REFRESH.equals(intent.getAction())) {
+            android.util.Log.i("FNBDBG", "onStartCommand BALL_SHADOW_REFRESH");
+            refreshBallShadow(); // v152 外观开关实时生效
+            return START_STICKY;
+        }
+        if (intent != null && ACTION_COMPONENT_SHADOW_REFRESH.equals(intent.getAction())) {
+            refreshComponentShadows(); // v156 菜单/面板/召回点/短语弹窗阴影开关实时生效
             return START_STICKY;
         }
         if (intent != null && ACTION_REFRESH_ICONS.equals(intent.getAction())) {
@@ -924,6 +936,8 @@ public class FloatBallService extends Service
 
     private NavBallView createBallView() {
         NavBallView v = new NavBallView(this);
+        v.setShadowRing(Prefs.getBallShadow(this)); // v152：真悬浮球也按开关画阴影
+        android.util.Log.i("FNBDBG", "createBallView shadow=" + Prefs.getBallShadow(this));
         v.setOnTouchListener(ballTouchAdapter());
         applyBallColorTo(v);
         return v;
@@ -978,8 +992,9 @@ public class FloatBallService extends Service
                 }
             }
             ballParams = buildBallParams();
-            ballParams.x = (int) curBallX;
-            ballParams.y = (int) curBallY;
+            float m = shadowMarginPx();
+            ballParams.x = (int) (curBallX - m / 2f);
+            ballParams.y = (int) (curBallY - m / 2f);
             try {
                 windowManager.addView(ballView, ballParams);
                 ballAttached = true;
@@ -1007,8 +1022,9 @@ public class FloatBallService extends Service
     }
 
     private WindowManager.LayoutParams buildBallParams() {
+        float m = shadowMarginPx();
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
-                (int) ballSizePx, (int) ballSizePx,
+                (int) (ballSizePx + m), (int) (ballSizePx + m),
                 overlayType(),
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
@@ -1034,14 +1050,57 @@ public class FloatBallService extends Service
 
     private void updateBallWindow() {
         if (!ballAttached || ballParams == null) return;
-        ballParams.width = (int) ballSizePx;
-        ballParams.height = (int) ballSizePx;
-        ballParams.x = (int) curBallX;
-        ballParams.y = (int) curBallY;
+        float m = shadowMarginPx();
+        ballParams.width = (int) (ballSizePx + m);
+        ballParams.height = (int) (ballSizePx + m);
+        // curBallX/Y 语义 = 球左上角；窗扩边距后窗口原点左/上移半边距，球位置不变
+        ballParams.x = (int) (curBallX - m / 2f);
+        ballParams.y = (int) (curBallY - m / 2f);
         try {
             windowManager.updateViewLayout(ballView, ballParams);
         } catch (Exception ignored) {
         }
+    }
+
+    /** v152 阴影边距：开阴影时窗扩 14dp（球径不变，阴影落边距里），关时 0。 */
+    private float shadowMarginPx() {
+        return Prefs.getBallShadow(this) ? dp(14) : 0f;
+    }
+
+    /** v152 外观开关「悬浮球阴影」实时生效：view 阴影态 + 窗尺寸/边距补偿。 */
+    public void refreshBallShadow() {
+        float m = shadowMarginPx();
+        android.util.Log.i("FNBDBG", "refreshBallShadow m=" + m + " attached=" + ballAttached
+                + " size=" + ballSizePx + " cur=" + curBallX + "," + curBallY);
+        if (ballView != null) ballView.setShadowRing(m > 0);
+        if (ballParams != null) {
+            ballParams.width = (int) (ballSizePx + m);
+            ballParams.height = (int) (ballSizePx + m);
+            ballParams.x = (int) (curBallX - m / 2f);
+            ballParams.y = (int) (curBallY - m / 2f);
+            if (ballAttached) {
+                try {
+                    windowManager.updateViewLayout(ballView, ballParams);
+                } catch (Exception ignored) {
+                }
+            }
+        }
+    }
+
+    /** v156 组件阴影开关统一实时生效：菜单/侧面板/召回点/短语弹窗 + 球。 */
+    public void refreshComponentShadows() {
+        android.util.Log.i("FNBDBG", "refreshComponentShadows");
+        if (menuOpen && menuPanel != null) {
+            menuPanel.setElevation(Prefs.getBoolPref(this, Prefs.KEY_MENU_SHADOW) ? dp(6) : 0);
+        }
+        if (strip != null && panelOpen) {
+            strip.setElevation(Prefs.getBoolPref(this, Prefs.KEY_PANEL_SHADOW) ? dp(6) : 0);
+        }
+        if (recallDotView != null) {
+            recallDotView.setShadowElevation(Prefs.getBoolPref(this, Prefs.KEY_RECALL_SHADOW));
+        }
+        ClipboardPhraseMenu.refreshShadow(this);
+        refreshBallShadow();
     }
 
     private void removeBallViewOnly() {
@@ -2538,6 +2597,7 @@ public class FloatBallService extends Service
 
         if (!recallAttached) {
             recallDotView = new RecallDotView(this);
+            recallDotView.setShadowElevation(Prefs.getBoolPref(this, Prefs.KEY_RECALL_SHADOW)); // v156 阴影开关
             recallParams = new WindowManager.LayoutParams(
                     (int) recallSize, (int) recallSize,
                     overlayType(),
@@ -2677,7 +2737,7 @@ public class FloatBallService extends Service
         menuBg.setCornerRadius(dp(16));
         menuPanel.setBackground(menuBg);
         menuPanel.setPadding((int) dp(8), (int) dp(10), (int) dp(8), (int) dp(10));
-        menuPanel.setElevation(dp(6));
+        menuPanel.setElevation(Prefs.getBoolPref(this, Prefs.KEY_MENU_SHADOW) ? dp(6) : 0); // v156 开关化
         menuLabelViews.clear();
         menuIconViews.clear();
 
@@ -2782,7 +2842,8 @@ public class FloatBallService extends Service
             menuBg.setColor((alpha << 24) | (rgb & 0x00FFFFFF));
         }
         if (menuPanel != null) {
-            menuPanel.setElevation(dp(6));
+            // v157 修：applyMenuStyle 每次跑会覆盖开关值，此处也开关化（v156 漏改这处致菜单开关无效）
+            menuPanel.setElevation(Prefs.getBoolPref(this, Prefs.KEY_MENU_SHADOW) ? dp(6) : 0);
             // View alpha 承载整体透明度：纯色/图片模式都生效，且是实际生效的通道
             menuPanel.setAlpha(Prefs.getMenuAlpha(this));
         }
@@ -3193,8 +3254,9 @@ public class FloatBallService extends Service
         panelOpen = true;
 
         // 从右缘滑入：透明度直接设定（不进动画，避免拖动时被旧目标拽回），动画只做位移
-        strip.setAlpha(Prefs.getPanelAlpha(this));
-        if (noAnim) {
+            strip.setAlpha(Prefs.getPanelAlpha(this));
+            strip.setElevation(Prefs.getBoolPref(this, Prefs.KEY_PANEL_SHADOW) ? dp(6) : 0); // v156 阴影开关
+            if (noAnim) {
             strip.setTranslationX(0f);
         } else {
             strip.setTranslationX(dp(90));
@@ -3304,81 +3366,59 @@ public class FloatBallService extends Service
         return row;
     }
 
-    /** 面板固定入口行：分屏工作台（纯图标，跟其他面板行同构）。 */
+    /** 面板固定入口行：分屏工作台（v158 宽图标行：48×24 向量图标盒 64×32dp，其余骨架跟 makePanelRowBase 同构）。 */
     private View makeWorkbenchRow() {
-        return makePanelRowBase(
-                androidx.core.content.ContextCompat.getDrawable(this, IconSet.resolve(this, "recents")),
-                () -> {
-                    closeSidePanel();
-                    showWorkbenchPicker();
-                }, true, 1f);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setGravity(Gravity.CENTER);
+        int pad = panelCols >= 2 ? (int) dp(2 * panelScale) : (int) dp(6 * panelScale);
+        row.setPadding(pad, pad, pad, pad);
+        GradientDrawable itemBg = new GradientDrawable();
+        itemBg.setColor(0x00000000);
+        itemBg.setCornerRadius(dp(12 * panelScale));
+        row.setBackground(itemBg); // 按压高亮直接改这个 drawable 的颜色
+
+        ImageView iconView = new ImageView(this);
+        iconView.setImageDrawable(androidx.core.content.ContextCompat.getDrawable(
+                this, IconSet.resolve(this, "workbench")));
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                (int) dp(64 * panelScale), (int) dp(32 * panelScale));
+        row.addView(iconView, ilp);
+        quickIconViews.add(iconView); // 宽图标随面板底色反色（同 tint 行）
+
+        row.setOnClickListener(v -> {
+            closeSidePanel();
+            showWorkbenchPicker();
+        });
+        attachPressHighlight(row, itemBg, true);
+        return row;
     }
 
     /**
-     * 分屏工作台入口流程（主人 2026-12-28 改触发方式）：
-     * 桌面（前台=launcher/本包/读不到）→ 双选两个应用进工作台（原流程）；
-     * 有前台应用 → 单选一个，与前台应用配对进工作台（前台放 A pane，新选放 B pane）。
-     * 方向词跟当前屏幕方向走：横屏左/右，竖屏上/下。
+     * 分屏工作台入口流程（v93 多格，主人 2026-12-29 拍板；v116 四格实装）：
+     * 侧栏入口 = 多选选应用弹窗（上限 4）；
+     * 旧「桌面双选 / 有前台配对」语义废除（前台应用不加入会话）。
      */
     public void showWorkbenchPicker() {
         if (!ShizukuShell.available()) {
             Toast.makeText(this, R.string.workbench_need_shizuku, Toast.LENGTH_LONG).show();
+            return; // v150：Shizuku 不可用不开工作台（主人裁），提示保留
         }
-        // 前台判定放后台线程（Shizuku dumpsys 有百毫秒级延迟，别冻点击）
-        new Thread(() -> {
-            String fg = currentForegroundPackage();
-            android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
-            if (fg != null && !fg.equals(getPackageName()) && !isLauncherPackage(fg)) {
-                final String pairPkg = fg;
-                main.post(() -> {
-                    List<AppListCache.Entry> rest = new ArrayList<>();
-                    for (AppListCache.Entry e : loadLaunchableApps(FloatBallService.this)) {
-                        if (!e.pkg.equals(pairPkg)) rest.add(e);
-                    }
-                    showAppPickerDialog(getString(R.string.workbench_pick_pair), rest,
-                            e -> openWorkbenchWith(pairPkg, e.pkg));
-                });
-            } else {
-                main.post(this::showWorkbenchDoublePick);
-            }
-        }, "wb-fg-detect").start();
+        WorkbenchPickDialog.show(this, getString(R.string.wb_pick_title),
+                loadLaunchableApps(this), java.util.Collections.emptyList(), 4,
+                getString(R.string.wb_cap_full, 4), this::openWorkbenchWith);
     }
 
-    /** 桌面分支：双选两个应用进工作台（原流程）。 */
-    private void showWorkbenchDoublePick() {
-        boolean horiz = getResources().getConfiguration().orientation
-                == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
-        String side1 = getString(horiz ? R.string.wb_side_left : R.string.wb_side_top);
-        showAppPickerDialog(getString(R.string.workbench_pick_app, side1),
-                loadLaunchableApps(this), e1 -> showWorkbenchSecondPick(e1.pkg));
-    }
-
-    /** 双选第二段：第一选已定，选第二个（排除第一选）。 */
-    private void showWorkbenchSecondPick(final String e1pkg) {
-        boolean horiz = getResources().getConfiguration().orientation
-                == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
-        String side2 = getString(horiz ? R.string.wb_side_right : R.string.wb_side_bottom);
-        List<AppListCache.Entry> rest = new ArrayList<>();
-        for (AppListCache.Entry e : loadLaunchableApps(this)) {
-            if (!e.pkg.equals(e1pkg)) rest.add(e);
-        }
-        showAppPickerDialog(getString(R.string.workbench_pick_app, side2), rest,
-                e2 -> openWorkbenchWith(e1pkg, e2.pkg));
-    }
-
-    /** 长按菜单「分屏工作台打开」：有前台应用（且不是本应用、非桌面）→ 配对开
-     *  （前台 A、本应用 B）；否则双选流程，本应用预置为第一选。 */
+    /** 长按菜单「分屏工作台打开」（v116：统一 4 格，主人拍板）：长按应用预勾选并计入总数；
+     *  前台应用不加入会话，旧「有前台 2 格」分档是配对语义残留，废除（前台检测线程一并去掉）。 */
     private void openWorkbenchWithPanelApp(final String pkg) {
-        new Thread(() -> {
-            String fg = currentForegroundPackage();
-            android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
-            if (fg != null && !fg.equals(getPackageName()) && !fg.equals(pkg)
-                    && !isLauncherPackage(fg)) {
-                main.post(() -> openWorkbenchWith(fg, pkg));
-            } else {
-                main.post(() -> showWorkbenchSecondPick(pkg));
-            }
-        }, "wb-menu-fg").start();
+        if (!ShizukuShell.available()) {
+            Toast.makeText(this, R.string.workbench_need_shizuku, Toast.LENGTH_LONG).show();
+            return;
+        }
+        WorkbenchPickDialog.show(this, getString(R.string.wb_pick_title),
+                loadLaunchableApps(this), java.util.Collections.singletonList(pkg), 4,
+                getString(R.string.wb_cap_full, 4), this::openWorkbenchWith);
     }
 
     /** 当前前台应用包名：Shizuku dumpsys topResumedActivity 优先（不受浮层/无障碍服务
@@ -3419,12 +3459,15 @@ public class FloatBallService extends Service
         }
     }
 
-    /** 带两个包名进工作台。 */
-    private void openWorkbenchWith(String pkgA, String pkgB) {
+    /** 带包名列表进工作台（v93 多格；顺序 = 槽位顺序）。 */
+    private void openWorkbenchWith(List<String> pkgs) {
+        if (!ShizukuShell.available()) { // v150 兜底闸：任何入口最终都过这里
+            Toast.makeText(this, R.string.workbench_need_shizuku, Toast.LENGTH_LONG).show();
+            return;
+        }
         try {
             Intent i = new Intent(this, VDisplaySpikeActivity.class);
-            i.putExtra(VDisplaySpikeActivity.EXTRA_PKG_A, pkgA);
-            i.putExtra(VDisplaySpikeActivity.EXTRA_PKG_B, pkgB);
+            i.putExtra(VDisplaySpikeActivity.EXTRA_PKGS, pkgs.toArray(new String[0]));
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(i);
         } catch (Throwable t) {
@@ -3518,12 +3561,12 @@ public class FloatBallService extends Service
             Toast.makeText(this, R.string.panel_no_apps, Toast.LENGTH_SHORT).show();
             return;
         }
-        LinearLayout box = new LinearLayout(this);
+        LinearLayout box = new LinearLayout(VisualContext.wrap(this)); // v99 根视图也包：浮动工具栏弹窗跟窗口根视图的 context 走
         box.setOrientation(LinearLayout.VERTICAL);
         int pad = (int) dp(16);
         box.setPadding(pad, pad, pad, 0);
 
-        android.widget.EditText search = new android.widget.EditText(this);
+        android.widget.EditText search = new android.widget.EditText(VisualContext.wrap(this)); // v99 防 ColorOS 浮动工具栏 getDisplay 崩
         search.setHint(R.string.panel_add_app_search);
         search.setSingleLine(true);
         search.setBackgroundResource(R.drawable.search_box_bg);
@@ -4184,12 +4227,12 @@ public class FloatBallService extends Service
             return;
         }
         // 自定义布局：搜索框 + 结果列表（AlertDialog 不能同时 setView 和 setAdapter，会崩）
-        LinearLayout box = new LinearLayout(this);
+        LinearLayout box = new LinearLayout(VisualContext.wrap(this)); // v99 根视图也包：浮动工具栏弹窗跟窗口根视图的 context 走
         box.setOrientation(LinearLayout.VERTICAL);
         int pad = (int) dp(16);
         box.setPadding(pad, pad, pad, 0);
 
-        final android.widget.EditText search = new android.widget.EditText(this);
+        final android.widget.EditText search = new android.widget.EditText(VisualContext.wrap(this)); // v99 防 ColorOS 浮动工具栏 getDisplay 崩
         search.setHint(R.string.panel_add_app_search);
         search.setSingleLine(true);
         search.setBackgroundResource(R.drawable.search_box_bg);

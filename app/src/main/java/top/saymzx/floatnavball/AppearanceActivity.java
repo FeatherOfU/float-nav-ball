@@ -192,6 +192,57 @@ public class AppearanceActivity extends AppCompatActivity {
         ContextCompat.startForegroundService(this, i);
     }
 
+    /** v156 阴影开关行（组件卡片尾）：标签 + 开关，拨动写 Prefs + 通知服务实时生效。 */
+    private void addShadowSwitchRow(LinearLayout body, int labelRes, String shadowKey) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, (int) dp(12), 0, 0);
+        TextView tv = new TextView(this);
+        tv.setText(labelRes);
+        tv.setTextSize(14);
+        tv.setTextColor(getResources().getColor(R.color.text_primary));
+        row.addView(tv, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        com.google.android.material.materialswitch.MaterialSwitch sw =
+                new com.google.android.material.materialswitch.MaterialSwitch(this);
+        sw.setChecked(Prefs.getBoolPref(this, shadowKey));
+        sw.setOnCheckedChangeListener((v, c) -> {
+            Prefs.setBoolPref(this, shadowKey, c);
+            notifyComponentShadowChanged();
+        });
+        row.addView(sw);
+        body.addView(row);
+    }
+
+    /** 通知服务阴影开关实时生效（notifyIconStyleChanged 同范式）。 */
+    private void notifyComponentShadowChanged() {
+        if (!Prefs.isEnabled(this)) return;
+        Intent i = new Intent(this, FloatBallService.class);
+        i.setAction(FloatBallService.ACTION_COMPONENT_SHADOW_REFRESH);
+        ContextCompat.startForegroundService(this, i);
+    }
+
+    private int shadowLabelForId(String id) {
+        switch (id) {
+            case "ball": return R.string.appearance_ball_shadow;
+            case "menu": return R.string.appearance_menu_shadow;
+            case "panel": return R.string.appearance_panel_shadow;
+            case "recall": return R.string.appearance_recall_shadow;
+            default: return R.string.appearance_clip_shadow;
+        }
+    }
+
+    private String shadowKeyForId(String id) {
+        switch (id) {
+            case "ball": return Prefs.KEY_BALL_SHADOW;
+            case "menu": return Prefs.KEY_MENU_SHADOW;
+            case "panel": return Prefs.KEY_PANEL_SHADOW;
+            case "recall": return Prefs.KEY_RECALL_SHADOW;
+            default: return Prefs.KEY_CLIP_SHADOW;
+        }
+    }
+
     /** 二选一按钮统一选中态（与主页一致）：选中 = 原填充色 + 白字；未选中 = 透明底 + 灰色描边 + 灰色字。 */
     private void setToggleButtonState(MaterialButton b, boolean selected) {
         int gray = ContextCompat.getColor(this, R.color.text_secondary);
@@ -257,15 +308,20 @@ public class AppearanceActivity extends AppCompatActivity {
 
         // 四组件独立
         buildSolidComponent(R.string.comp_ball, Prefs.KEY_BALL_COLOR,
-                () -> Prefs.getBallColorIndex(this), c -> Prefs.setBallColorIndex(this, c));
+                () -> Prefs.getBallColorIndex(this), c -> Prefs.setBallColorIndex(this, c),
+                R.string.appearance_ball_shadow, Prefs.KEY_BALL_SHADOW);
         buildSolidComponent(R.string.comp_menu, Prefs.KEY_MENU_COLOR,
-                () -> Prefs.getMenuColorIndex(this), c -> Prefs.setMenuColorIndex(this, c));
+                () -> Prefs.getMenuColorIndex(this), c -> Prefs.setMenuColorIndex(this, c),
+                R.string.appearance_menu_shadow, Prefs.KEY_MENU_SHADOW);
         buildSolidComponent(R.string.comp_panel, Prefs.KEY_PANEL_COLOR,
-                () -> Prefs.getPanelColorIndex(this), c -> Prefs.setPanelColorIndex(this, c));
+                () -> Prefs.getPanelColorIndex(this), c -> Prefs.setPanelColorIndex(this, c),
+                R.string.appearance_panel_shadow, Prefs.KEY_PANEL_SHADOW);
         buildSolidComponent(R.string.comp_recall, Prefs.KEY_RECALL_COLOR,
-                () -> Prefs.getRecallColorIndex(this), c -> Prefs.setRecallColorIndex(this, c));
+                () -> Prefs.getRecallColorIndex(this), c -> Prefs.setRecallColorIndex(this, c),
+                R.string.appearance_recall_shadow, Prefs.KEY_RECALL_SHADOW);
         buildSolidComponent(R.string.comp_clip, Prefs.KEY_CLIP_COLOR,
-                () -> Prefs.getClipColorIndex(this), c -> Prefs.setClipColorIndex(this, c));
+                () -> Prefs.getClipColorIndex(this), c -> Prefs.setClipColorIndex(this, c),
+                R.string.appearance_clip_shadow, Prefs.KEY_CLIP_SHADOW);
     }
 
     private interface IntGetter { int get(); }
@@ -299,13 +355,15 @@ public class AppearanceActivity extends AppCompatActivity {
         body.addView(row2);
     }
 
-    private void buildSolidComponent(int titleRes, String colorKey, IntGetter getter, IntSetter setter) {
+    private void buildSolidComponent(int titleRes, String colorKey, IntGetter getter, IntSetter setter,
+                                     int shadowLabelRes, String shadowKey) {
         LinearLayout body = newCard(titleRes, 0);
         body.addView(label(R.string.appearance_color));
         addColorButtons(body, colorKey, c -> getter.get() == c, c -> {
             setter.set(c);
             refreshSolidButtons();
         });
+        addShadowSwitchRow(body, shadowLabelRes, shadowKey);
         container.addView(newCardView(body));
     }
 
@@ -427,6 +485,7 @@ public class AppearanceActivity extends AppCompatActivity {
             body.addView(slider);
         }
 
+        addShadowSwitchRow(body, shadowLabelForId(id), shadowKeyForId(id));
         container.addView(newCardView(body));
     }
 

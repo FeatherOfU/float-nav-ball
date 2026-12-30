@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>复制图标预览（四风格）</title>
+<style>
+body{margin:0;background:#2e4a52;font-family:sans-serif;color:#fff}
+.box{padding:24px}
+.row{display:flex;gap:24px;align-items:flex-start}
+.cell{text-align:center}
+.cell svg{width:64px;height:64px}
+.dark{padding:14px;border-radius:12px;background:#3a5c66}
+h3{margin:0 0 12px}
+</style></head><body>
+<div class="box">
+<h3>「复制」图标：两个重叠的圆角方块（前一个小、后一个大）</h3>
+<div class="row">
+<div class="cell"><div class="dark"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h7"/></svg></div><p>自绘</p></div>
+<div class="cell"><div class="dark"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h7"/></svg></div><p>Lucide</p></div>
+<div class="cell"><div class="dark"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h7"/></svg></div><p>Phosphor</p></div>
+<div class="cell"><div class="dark"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h7"/></svg></div><p>Material</p></div>
+</div>
+<p>做法：给图标库新增逻辑键 <b>copy</b>，四种风格各画一版（线宽微差），弹窗里用 IconSet.resolve(ctx, "copy")，自动跟随你当前选的图标风格；同时去掉图标钮的灰色方块，只留图标本身。</p>
+</div></body></html>

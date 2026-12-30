@@ -43,6 +43,10 @@ public class NavBallView extends View {
     private boolean maskBlack = false; // 遮罩颜色：false=白，true=黑
 
     private float holdProgress = 0f;
+    private int dbgLastR = -1;
+    private float dbgLastW = -1f;
+    private float dbgLastH = -1f;
+    private boolean dbgLastRing = false;
     private boolean gestureArmed = false;
     private float knobDx = 0f, knobDy = 0f;
     private float baseRadiusRatio = 1f / 3f;
@@ -71,6 +75,7 @@ public class NavBallView extends View {
     /** 主页预览专用：球边缘画柔和模糊投影（真实悬浮球窗口不画）。 */
     public void setShadowRing(boolean v) {
         shadowRing = v;
+        android.util.Log.i("FNBDBG", "setShadowRing=" + v + " view=" + getWidth() + "x" + getHeight());
         invalidate();
     }
 
@@ -152,35 +157,50 @@ public class NavBallView extends View {
         if (w <= 0 || h <= 0) return;
         float cx = w / 2f, cy = h / 2f;
 
+        // v152：阴影层挂帧顶（摇杆态也带阴影不闪）；窗已留 7dp 边距容纳扩散，不被裁
+        if (shadowRing) {
+            fillPaint.setShadowLayer(dp(6f), 0f, dp(1f), 0x1F000000);
+            imagePaint.setShadowLayer(dp(6f), 0f, dp(1f), 0x1F000000);
+        } else {
+            // v153：关阴影必须清残留投影层（v152 删了清除逻辑致关了阴影还在，主人实机抓）
+            fillPaint.setShadowLayer(0f, 0f, 0f, 0);
+            imagePaint.setShadowLayer(0f, 0f, 0f, 0);
+        }
         if (gestureArmed) {
             drawJoystick(canvas, cx, cy);
             return;
         }
 
         float baseR = Math.min(w, h) / 2f;
-        // 预览模式留 7dp 边距给模糊投影用，投影（半径 6 + 下移 1）正好画完不被 View 边界裁
-        float r = shadowRing ? baseR - dp(7f) : baseR - baseR * 0.06f;
+        // v153 半径统一：基线 0.94 窗径（v151 视觉基线）上再减阴影边距，
+        // 开关两态球视觉直径一致（v152 两态公式不一致致关阴影球变小，主人实机抓）
+        float r = baseR - baseR * 0.06f - (shadowRing ? dp(7f) : 0f);
+        // v154-dbg：尺寸/态变化时打一行，定位 view 实测与窗 frame 不符问题
+        int rw = (int) r;
+        if (rw != dbgLastR || w != dbgLastW || h != dbgLastH || shadowRing != dbgLastRing) {
+            android.util.Log.i("FNBDBG", "onDraw w=" + w + " h=" + h + " r=" + rw + " ring=" + shadowRing
+                    + " mode=" + mode);
+            dbgLastR = rw; dbgLastW = w; dbgLastH = h; dbgLastRing = shadowRing;
+        }
         if (r <= 0) return;
 
-        if (shadowRing) {
-            // 柔和投影：给球的画笔挂模糊投影层（半径 6dp、下移 1dp、约 12% 黑），边缘渐隐无硬圈
-            fillPaint.setShadowLayer(dp(6f), 0f, dp(1f), 0x1F000000);
-            imagePaint.setShadowLayer(dp(6f), 0f, dp(1f), 0x1F000000);
-        }
         boolean imageOk = false;
         if (mode == Prefs.MODE_IMAGE) {
             Bitmap bmp = ImageLoader.get(imagePath);
             if (bmp != null) {
+                // 阴影环修复（v146）：imagePaint 挂 shader 后 setShadowLayer 被渲染管线忽略，
+                // 图片模式投影画不出来。先用 fillPaint（无 shader、带投影层）画同半径底圆投下阴影，
+                // 再叠图片圆盖住底圆填充，圈外只留投影。
+                if (shadowRing) {
+                    fillPaint.setColor(fillColor);
+                    canvas.drawCircle(cx, cy, r, fillPaint);
+                }
                 imageOk = drawImage(canvas, bmp, cx, cy, r);
             }
         }
         if (!imageOk) {
             fillPaint.setColor(fillColor);
             canvas.drawCircle(cx, cy, r, fillPaint);
-        }
-        if (shadowRing) {
-            fillPaint.setShadowLayer(0f, 0f, 0f, 0);
-            imagePaint.setShadowLayer(0f, 0f, 0f, 0);
         }
 
         // 进度弧

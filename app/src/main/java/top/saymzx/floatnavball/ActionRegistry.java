@@ -43,6 +43,7 @@ public final class ActionRegistry {
     public static final String A_LAUNCH_APP = "launch_app";
     public static final String A_FLOAT_APP = "float_app";
     public static final String A_WORKBENCH = "workbench";
+    public static final String A_WORKBENCH_PRESET = "workbench_preset";
     public static final String A_FORCE_ROTATE = "force_rotate";
     public static final String A_MACRO = "macro_play";
     public static final String A_MACRO_REC = "macro_record";
@@ -92,6 +93,7 @@ public final class ActionRegistry {
             new Action(A_LAUNCH_APP, R.string.act_launch_app, R.drawable.ic_home, "home", 0, false),
             new Action(A_FLOAT_APP, R.string.act_float_app, R.drawable.ic_recents, "recents", 0, false),
             new Action(A_WORKBENCH, R.string.act_workbench, R.drawable.ic_recents, "recents", 0, false),
+            new Action(A_WORKBENCH_PRESET, R.string.act_workbench_preset, R.drawable.ic_recents, "recents", 0, false),
             new Action(A_FORCE_ROTATE, R.string.act_force_rotate, R.drawable.ic_recents, "recents", 0, false),
         new Action(A_MACRO, R.string.act_macro, R.drawable.ic_recents, "recents", 0, false),
         new Action(A_MACRO_REC, R.string.act_macro_record, R.drawable.ic_recents, "recents", 0, false),
@@ -140,7 +142,7 @@ public final class ActionRegistry {
         List<Action> list = new ArrayList<>();
         for (Action a : ALL) {
             if (!record && A_SCREEN_RECORD.equals(a.id)) continue;
-            if (!workbench && A_WORKBENCH.equals(a.id)) continue;
+            if (!workbench && (A_WORKBENCH.equals(a.id) || A_WORKBENCH_PRESET.equals(a.id))) continue;
             if (!forceRotate && A_FORCE_ROTATE.equals(a.id)) continue;
             list.add(a);
         }
@@ -283,6 +285,10 @@ public final class ActionRegistry {
                     if (ctx instanceof FloatBallService) ((FloatBallService) ctx).showWorkbenchPicker();
                     else openWorkbench(ctx);
                     break;
+                case A_WORKBENCH_PRESET:
+                    // v139：先弹预设列表选预设，选中才带组合打开工作台；无预设 toast 提示
+                    openWorkbenchPreset(ctx);
+                    break;
                 case A_FORCE_ROTATE:
                     // 抓前台应用 → 弹 90°/270° → 进旋转容器；非 Service 上下文到不了这里
                     if (ctx instanceof FloatBallService) ((FloatBallService) ctx).showForceRotateFlow();
@@ -320,6 +326,7 @@ public final class ActionRegistry {
     private static void openWorkbench(Context ctx) {
         if (!ShizukuShell.available()) {
             Toast.makeText(ctx, R.string.workbench_need_shizuku, Toast.LENGTH_LONG).show();
+            return; // v150：Shizuku 不可用不开工作台（主人裁），提示保留
         }
         try {
             Intent i = new Intent(ctx, VDisplaySpikeActivity.class);
@@ -328,6 +335,16 @@ public final class ActionRegistry {
         } catch (Throwable t) {
             Toast.makeText(ctx, R.string.nav_fail, Toast.LENGTH_SHORT).show();
         }
+    }
+
+    /** v139 动作「打开分屏工作台预设」：弹预设列表（名字 + 图标行）选一个，选中走统一打开链路。 */
+    private static void openWorkbenchPreset(Context ctx) {
+        if (Prefs.getWorkbenchPresets(ctx).isEmpty()) {
+            Toast.makeText(ctx, R.string.wb_preset_empty, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        WorkbenchPresetEditDialog.showPresetPicker(ctx, p ->
+                WorkbenchPresetEditDialog.openWbPreset(ctx, p.pkgs));
     }
 
     /** #24 动作库里的「录制操作」：直接弹录制控制悬浮窗（和操作录制页的「去录制」一样）。 */

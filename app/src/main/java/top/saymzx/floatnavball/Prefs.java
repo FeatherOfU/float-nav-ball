@@ -878,6 +878,104 @@ public final class Prefs {
         get(ctx).edit().putBoolean(KEY_WORKBENCH_ENTRY, v).apply();
     }
 
+    // ---- 悬浮球阴影（v152：球周柔和投影，外观设置开关，默认开）----
+    public static final String KEY_BALL_SHADOW = "ball_shadow_enabled";
+
+    public static boolean getBallShadow(Context ctx) {
+        return get(ctx).getBoolean(KEY_BALL_SHADOW, true);
+    }
+
+    public static void setBallShadow(Context ctx, boolean v) {
+        get(ctx).edit().putBoolean(KEY_BALL_SHADOW, v).apply();
+    }
+
+    // ---- 组件阴影家族（v156：菜单/侧面板/召回点/短语弹窗，默认开）----
+    public static final String KEY_MENU_SHADOW = "menu_shadow_enabled";
+    public static final String KEY_PANEL_SHADOW = "panel_shadow_enabled";
+    public static final String KEY_RECALL_SHADOW = "recall_shadow_enabled";
+    public static final String KEY_CLIP_SHADOW = "clip_shadow_enabled";
+
+    public static boolean getBoolPref(Context ctx, String key) {
+        return get(ctx).getBoolean(key, true);
+    }
+
+    public static void setBoolPref(Context ctx, String key, boolean v) {
+        get(ctx).edit().putBoolean(key, v).apply();
+    }
+
+    // ---- 分屏工作台槽位记忆（v93 多格：csv 包名，优雅退出保存、开场恢复）----
+    public static final String KEY_WORKBENCH_SLOTS = "workbench_slots";
+
+    public static java.util.List<String> getWorkbenchSlots(Context ctx) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        String s = get(ctx).getString(KEY_WORKBENCH_SLOTS, "");
+        if (s != null && !s.isEmpty()) {
+            for (String p : s.split(",")) {
+                if (!p.isEmpty()) out.add(p);
+            }
+        }
+        return out;
+    }
+
+    public static void setWorkbenchSlots(Context ctx, java.util.List<String> pkgs) {
+        StringBuilder sb = new StringBuilder();
+        for (String p : pkgs) {
+            if (sb.length() > 0) sb.append(',');
+            sb.append(p);
+        }
+        get(ctx).edit().putString(KEY_WORKBENCH_SLOTS, sb.toString()).apply();
+    }
+
+    // ---- 工作台预设（v139：名字 + 有序包名列表，上限 WB_PRESET_MAX；JSON 存）----
+    public static final int WB_PRESET_MAX = 10;
+    public static final String KEY_WORKBENCH_PRESETS = "workbench_presets";
+
+    /** 单个预设：名字 + 有序包名（顺序 = 槽位顺序）。 */
+    public static final class WbPreset {
+        public String name;
+        public final java.util.List<String> pkgs = new java.util.ArrayList<>();
+        public WbPreset(String nameIn) { name = nameIn; }
+    }
+
+    public static java.util.List<WbPreset> getWorkbenchPresets(Context ctx) {
+        java.util.List<WbPreset> out = new java.util.ArrayList<>();
+        String s = get(ctx).getString(KEY_WORKBENCH_PRESETS, "");
+        if (s == null || s.isEmpty()) return out;
+        try {
+            org.json.JSONArray arr = new org.json.JSONArray(s);
+            for (int i = 0; i < arr.length(); i++) {
+                org.json.JSONObject o = arr.getJSONObject(i);
+                WbPreset p = new WbPreset(o.optString("name", ""));
+                org.json.JSONArray pk = o.optJSONArray("pkgs");
+                if (pk != null) {
+                    for (int j = 0; j < pk.length(); j++) {
+                        String q = pk.optString(j, "");
+                        if (!q.isEmpty()) p.pkgs.add(q);
+                    }
+                }
+                out.add(p);
+            }
+        } catch (Throwable ignored) {
+        }
+        return out;
+    }
+
+    public static void setWorkbenchPresets(Context ctx, java.util.List<WbPreset> presets) {
+        org.json.JSONArray arr = new org.json.JSONArray();
+        try {
+            for (WbPreset p : presets) {
+                org.json.JSONObject o = new org.json.JSONObject();
+                o.put("name", p.name);
+                org.json.JSONArray pk = new org.json.JSONArray();
+                for (String q : p.pkgs) pk.put(q);
+                o.put("pkgs", pk);
+                arr.put(o);
+            }
+            get(ctx).edit().putString(KEY_WORKBENCH_PRESETS, arr.toString()).apply();
+        } catch (Throwable ignored) {
+        }
+    }
+
     // ---- 强制旋转入口（实验室开关，默认关）----
     public static final String KEY_FORCE_ROTATE_ENTRY = "force_rotate_entry_enabled";
 

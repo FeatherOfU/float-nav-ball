@@ -2,9 +2,11 @@ package top.saymzx.floatnavball.view;
 
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Outline;
 import android.graphics.Paint;
 import android.util.AttributeSet;
 import android.view.View;
+import android.view.ViewOutlineProvider;
 
 import top.saymzx.floatnavball.ImageLoader;
 import top.saymzx.floatnavball.Prefs;
@@ -36,6 +38,28 @@ public class RecallDotView extends View {
 
     public void setMode(int mode) { this.mode = mode; invalidate(); }
     public void setImagePath(String path) { this.imagePath = path; invalidate(); }
+
+    /** v156 阴影：outline 圆 = 点圆 + 系统 elevation 投影。窗本是大隐形触摸区，
+     *  画布富余、零新增死区（背景 oval 会跟窗走不对，故用 outline provider）。 */
+    public void setShadowElevation(boolean on) {
+        if (on) {
+            setOutlineProvider(new ViewOutlineProvider() {
+                @Override
+                public void getOutline(View v, Outline out) {
+                    float w = v.getWidth(), h = v.getHeight();
+                    float r = Math.max(dp(2f), dp(sizeDp / 2f));
+                    out.setOval((int) (w / 2f - r), (int) (h / 2f - r),
+                            (int) (w / 2f + r), (int) (h / 2f + r));
+                }
+            });
+            setClipToOutline(false);
+            setElevation(dp(4));
+        } else {
+            setOutlineProvider(ViewOutlineProvider.BACKGROUND);
+            setElevation(0f);
+        }
+        invalidate();
+    }
 
     @Override
     protected void onDraw(Canvas canvas) {

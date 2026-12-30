@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">悬浮导航球</string>
+    <!-- 共存包桌面名（共存构建时 manifestPlaceholders appLabel 换用本串，构建完恢复） -->
+    <string name="app_name_coexist">悬浮球·共存</string>
 
     <!-- 菜单动作 -->
     <string name="action_back">返回</string>
@@ -121,25 +123,60 @@
     <string name="float_window_fail">小窗打开失败：%1$s</string>
     <string name="float_window_opening">正在小窗打开…</string>
     <!-- 分屏实验（Shizuku shell: am start windowingMode 3） -->
-    <!-- 分屏工作台（实验，虚拟显示器双 pane） -->
+    <!-- 分屏工作台（实验，虚拟显示器多 pane，最多 4） -->
     <string name="lab_workbench">分屏工作台</string>
-    <string name="lab_workbench_desc">虚拟显示器并排两应用；桌面双选，有前台配对选一个（需 Shizuku）</string>
+    <string name="lab_workbench_desc">虚拟显示器并排承载最多四个应用；侧面板入口或长按面板应用选应用（需 Shizuku）</string>
     <string name="switch_workbench_entry">显示分屏工作台入口</string>
-    <string name="workbench_entry_summary">开启后，侧面板应用列顶部出现「分屏工作台」入口：虚拟显示器并排承载两个应用，桌面双选、有前台应用时配对选一个；长按面板应用也可「分屏工作台打开」。实验性功能，需要 Shizuku。</string>
+    <string name="workbench_entry_summary">开启后，侧面板应用列顶部出现「分屏工作台」入口：虚拟显示器并排承载最多四个应用（竖屏 2×2、横屏四列）；点击缝上的握把可切换姿态或退出工作台；长按面板应用也可「分屏工作台打开」。实验性功能，需要 Shizuku。</string>
     <string name="workbench_settings_notice">实验性功能：依赖虚拟显示器与 shell 侧触摸注入，行为随系统版本可能变化。</string>
     <string name="act_workbench">分屏工作台（实验）</string>
     <string name="panel_workbench">分屏工作台</string>
-    <string name="workbench_pick_app">分屏工作台 · 选%1$s应用</string>
-    <string name="workbench_pick_pair">分屏工作台 · 与前台应用配对 · 选应用</string>
     <string name="panel_app_workbench">分屏工作台打开</string>
     <string name="wb_side_left">左</string>
     <string name="wb_side_right">右</string>
     <string name="wb_side_top">上</string>
     <string name="wb_side_bottom">下</string>
     <string name="workbench_need_shizuku">分屏工作台需要 Shizuku：请先在实验室 → 录屏设置里授权本应用</string>
+    <string name="wb_pick_title">分屏工作台 · 选应用</string>
+    <string name="wb_pick_count">已选 %1$d / %2$d</string>
+    <string name="wb_cap_full">最多 %1$d 格</string>
+    <string name="wb_pick_none">请至少选一个应用</string>
+    <!-- 工作台预设（v139） -->
+    <string name="wb_preset_title">工作台预设</string>
+    <string name="wb_preset_new">新建</string>
+    <string name="wb_preset_empty">还没有预设，点「新建」从应用创建。</string>
+    <string name="wb_preset_name_title">预设名字</string>
+    <string name="wb_preset_name_hint">如：通勤、追剧</string>
+    <string name="wb_preset_cap_full">最多 %1$d 个预设</string>
+    <string name="wb_preset_menu_rename">重命名</string>
+    <string name="wb_preset_menu_edit">编辑组合</string>
+    <string name="wb_preset_menu_delete">删除</string>
+    <string name="wb_preset_delete_confirm">删除预设「%1$s」？</string>
+    <string name="wb_preset_edit_title">编辑预设「%1$s」</string>
+    <string name="wb_preset_edit_hint">列表顺序 = 槽位顺序；拖动行上下排序，右侧图标更换或移除。</string>
+    <string name="wb_preset_row_up">上</string>
+    <string name="wb_preset_row_down">下</string>
+    <string name="wb_preset_row_replace">更换</string>
+    <string name="wb_preset_row_remove">移除</string>
+    <string name="wb_preset_add">添加应用</string>
+    <string name="wb_preset_saved">已存为预设「%1$s」</string>
+    <string name="wb_preset_missing">%1$s 已卸载，已跳过</string>
+    <string name="wb_preset_save_menu">存为预设</string>
+    <string name="wb_preset_replace_title">更换为哪个应用</string>
+    <string name="appearance_ball_shadow">悬浮球阴影</string>
+    <string name="appearance_ball_shadow_hint">球周淡投影，跟主页预览同款；关掉恢复硬边。</string>
+    <string name="appearance_menu_shadow">球菜单阴影</string>
+    <string name="appearance_panel_shadow">侧面板阴影</string>
+    <string name="appearance_recall_shadow">召回点阴影</string>
+    <string name="appearance_clip_shadow">短语弹窗阴影</string>
+    <string name="appearance_component_shadow_hint">组件周淡投影；关掉恢复硬边。</string>
+    <string name="wb_pick_preset_title">分屏工作台 · 选预设</string>
+    <string name="wb_preset_default_name">预设 %1$d</string>
+    <string name="act_workbench_preset">打开分屏工作台预设</string>
+    <string name="wb_confirm">确定</string>
     <!-- 强制旋转（实验，旋转容器：前台竖屏应用旋转铺满） -->
     <string name="lab_force_rotate">强制旋转</string>
-    <string name="lab_force_rotate_desc">把前台竖屏应用搬进虚拟屏旋转 90°/270° 铺满物理屏（盒子场景，需 Shizuku）</string>
+    <string name="lab_force_rotate_desc">把前台竖屏应用搬进虚拟屏旋转 90°/270° 铺满物理屏（适用于外接触摸屏场景，需 Shizuku）</string>
     <string name="switch_force_rotate_entry">显示强制旋转入口</string>
     <string name="force_rotate_entry_summary">开启后，动作库出现「强制旋转」动作：触发时抓取当前前台应用，选 90°/270° 后搬进旋转容器铺满物理屏。应用会冷启动，退出容器即关闭。实验性功能，需要 Shizuku。</string>
     <string name="force_rotate_settings_notice">实验性功能：依赖虚拟显示器与 shell 侧触摸注入，行为随系统版本可能变化。</string>
