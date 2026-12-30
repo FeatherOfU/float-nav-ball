@@ -2,6 +2,7 @@ package top.saymzx.floatnavball;
 
 import android.content.Context;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 /** 组合步骤的文字描述：编辑页和回放反馈共用同一套文案。 */
@@ -84,6 +85,18 @@ public final class MacroFormat {
             }
             if ("cond".equals(type)) {
                 return cond(ctx, st.optJSONObject("cond"));
+            }
+            if ("choose".equals(type)) {
+                JSONArray sub = st.optJSONArray("steps");
+                int active = st.optInt("active", -1);
+                if (sub != null && active >= 0 && active < sub.length()) {
+                    JSONObject one = sub.optJSONObject(active);
+                    if (one != null) {
+                        return ctx.getString(R.string.macro_group_choose_title) + " · "
+                                + stepLabel(ctx, one);
+                    }
+                }
+                return ctx.getString(R.string.macro_group_choose_title);
             }
             JSONObject m = MacroStore.get(ctx, st.optString("macro", ""));
             return ctx.getString(R.string.macro_group_step_macro,

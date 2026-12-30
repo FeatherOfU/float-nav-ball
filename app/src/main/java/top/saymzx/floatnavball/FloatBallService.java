@@ -121,6 +121,8 @@ public class FloatBallService extends Service
     public static final String ACTION_MACRO_HIDE = "top.saymzx.floatnavball.MACRO_HIDE";
     public static final String ACTION_MACRO_SHOW = "top.saymzx.floatnavball.MACRO_SHOW";
     public static final String ACTION_MACRO_CTL = "top.saymzx.floatnavball.MACRO_CTL";
+    public static final String ACTION_MACRO_RUN_CONFIRM = "top.saymzx.floatnavball.MACRO_RUN_CONFIRM";
+    public static final String EXTRA_MACRO_ID = "macro_id";
     /** 强制旋转调试入口（仅同包可发）：走 startForceRotate 真实路径，adb 验证换会话用。 */
     public static final String ACTION_FORCE_ROTATE = "top.saymzx.floatnavball.FORCE_ROTATE";
     // 通知栏「重新显示悬浮球」动作：把球重新显示出来（不用回主页）
@@ -547,6 +549,10 @@ public class FloatBallService extends Service
         }
         if (intent != null && ACTION_MACRO_CTL.equals(intent.getAction())) {
             showMacroControl();
+            return START_STICKY;
+        }
+        if (intent != null && ACTION_MACRO_RUN_CONFIRM.equals(intent.getAction())) {
+            showMacroRunConfirm(intent.getStringExtra(EXTRA_MACRO_ID)); // v161 运行确认浮窗
             return START_STICKY;
         }
         if (intent != null && ACTION_FORCE_ROTATE.equals(intent.getAction())) {
@@ -1683,26 +1689,57 @@ public class FloatBallService extends Service
 
     // ---------------- #24 操作录制：录制控制悬浮窗（开始 / 结束） ----------------
 
-    private android.widget.TextView macroCtlView;
+    private View macroCtlView;
     private WindowManager.LayoutParams macroCtlParams;
+    private android.widget.TextView macroCtlText;
+    private View macroCtlDot;
+    private android.widget.ImageView macroCtlClose;
 
     private void showMacroControl() {
         if (macroCtlView != null) { updateMacroControl(); return; }
         try {
-            android.widget.TextView tv = new android.widget.TextView(this);
-            tv.setTextSize(14f);
-            tv.setTextColor(0xFFFFFFFF);
-            tv.setGravity(android.view.Gravity.CENTER);
-            tv.setPadding((int) dp(16), (int) dp(10), (int) dp(16), (int) dp(10));
+            // v165：绿圆点 + 开始录制 + 红 × 取消（× 只在未录制时显示，点它关窗）
+            android.widget.LinearLayout row = new android.widget.LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
             android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
             bg.setColor(0xCC1C1E23);
             bg.setCornerRadius(dp(22));
-            tv.setBackground(bg);
-            tv.setOnClickListener(v -> onMacroControlTap());
-            tv.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+            row.setBackground(bg);
+            // v166 对称收边：行内边距归零，左右视觉边距靠 margin 配平（× 图形只占盒一半）
+            row.setPadding(0, (int) dp(4), 0, (int) dp(4));
+
+            macroCtlDot = new View(this);
+            GradientDrawable dot = new GradientDrawable();
+            dot.setShape(GradientDrawable.OVAL);
+            dot.setColor(0xFF43A047);
+            macroCtlDot.setBackground(dot);
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams((int) dp(14), (int) dp(14));
+            dlp.leftMargin = (int) dp(10);
+            row.addView(macroCtlDot, dlp);
+
+            macroCtlText = new android.widget.TextView(this);
+            macroCtlText.setTextSize(14f);
+            macroCtlText.setTextColor(0xFFFFFFFF);
+            macroCtlText.setGravity(android.view.Gravity.CENTER);
+            macroCtlText.setPadding((int) dp(8), 0, (int) dp(8), 0);
+            row.addView(macroCtlText, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+            macroCtlClose = new android.widget.ImageView(this);
+            macroCtlClose.setImageDrawable(androidx.core.content.ContextCompat.getDrawable(this, IconSet.resolve(this, "close")));
+            macroCtlClose.setColorFilter(0xFFEF5350);
+            macroCtlClose.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+            macroCtlClose.setPadding(0, 0, 0, 0);
+            macroCtlClose.setOnClickListener(v -> hideMacroControl());
+            LinearLayout.LayoutParams xlp = new LinearLayout.LayoutParams((int) dp(28), (int) dp(28));
+            xlp.rightMargin = (int) dp(3);
+            row.addView(macroCtlClose, xlp);
+
+            row.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
                     View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-            int cw = tv.getMeasuredWidth(), ch = tv.getMeasuredHeight();
-            WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+            int cw = row.getMeasuredWidth(), ch = row.getMeasuredHeight();
+            final WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                     WindowManager.LayoutParams.WRAP_CONTENT,
                     WindowManager.LayoutParams.WRAP_CONTENT,
                     overlayType(),
@@ -1718,21 +1755,188 @@ public class FloatBallService extends Service
                         WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
             }
             if (Build.VERSION.SDK_INT >= 30) lp.setFitInsetsTypes(0);
-            attachMacroDrag(tv, lp, cw, ch);
-            windowManager.addView(tv, lp);
-            macroCtlView = tv;
+            // 根节点接管拖动；命中红 × 时让给图标自己点
+            row.setOnTouchListener(new View.OnTouchListener() {
+                float downRawX, downRawY;
+                int startX, startY;
+                boolean moved;
+
+                @Override
+                public boolean onTouch(View view, MotionEvent e) {
+                    switch (e.getActionMasked()) {
+                        case MotionEvent.ACTION_DOWN: {
+                            downRawX = e.getRawX();
+                            downRawY = e.getRawY();
+                            startX = lp.x;
+                            startY = lp.y;
+                            moved = false;
+                            float x = e.getX(), y = e.getY();
+                            boolean onX = macroCtlClose != null
+                                    && macroCtlClose.getVisibility() == View.VISIBLE
+                                    && x >= macroCtlClose.getLeft() && x <= macroCtlClose.getRight()
+                                    && y >= macroCtlClose.getTop() && y <= macroCtlClose.getBottom();
+                            return !onX;
+                        }
+                        case MotionEvent.ACTION_MOVE: {
+                            float dx = e.getRawX() - downRawX;
+                            float dy = e.getRawY() - downRawY;
+                            if (!moved && (Math.abs(dx) > dp(6) || Math.abs(dy) > dp(6))) moved = true;
+                            if (moved) {
+                                lp.x = Math.max(0, Math.min(startX + (int) dx, screenW - cw));
+                                lp.y = Math.max((int) topGuardPx(),
+                                        Math.min(startY + (int) dy, screenH - ch));
+                                try { windowManager.updateViewLayout(view, lp); } catch (Throwable ignored) {}
+                            }
+                            return true;
+                        }
+                        case MotionEvent.ACTION_UP:
+                            if (!moved) onMacroControlTap();
+                            return true;
+                        case MotionEvent.ACTION_CANCEL:
+                            return true;
+                    }
+                    return false;
+                }
+            });
+            windowManager.addView(row, lp);
+            macroCtlView = row;
             macroCtlParams = lp;
             updateMacroControl();
         } catch (Throwable ignored) {}
     }
 
-    /** 录制控制悬浮窗：可以按住拖动（松手不动 = 点击）。y 不低于 topGuard，免得触摸被状态栏抢走。 */
-    private void attachMacroDrag(final View v, final WindowManager.LayoutParams lp,
-                                 final int w, final int h) {
+    private void updateMacroControl() {
+        if (macroCtlView == null) return;
+        boolean rec = MacroRecorder.isRecording();
+        if (macroCtlText != null) macroCtlText.setText(rec ? "■ 结束录制" : "开始录制");
+        if (macroCtlDot != null) macroCtlDot.setVisibility(rec ? View.GONE : View.VISIBLE);
+        if (macroCtlClose != null) macroCtlClose.setVisibility(rec ? View.GONE : View.VISIBLE);
+    }
+
+    private void hideMacroControl() {
+        try { if (macroCtlView != null) windowManager.removeViewImmediate(macroCtlView); } catch (Throwable ignored) {}
+        macroCtlView = null;
+        macroCtlParams = null;
+        macroCtlText = null;
+        macroCtlDot = null;
+        macroCtlClose = null;
+    }
+
+    private void onMacroControlTap() {
+        try {
+            int[] loc = new int[2];
+            macroCtlView.getLocationOnScreen(loc);
+            int w = macroCtlView.getWidth(), h = macroCtlView.getHeight();
+            // 这一下点悬浮窗的触摸要剔掉（开始和结束都是）
+            MacroRecorder.setExcludeRect(loc[0], loc[1], loc[0] + w, loc[1] + h);
+            if (MacroRecorder.isRecording()) {
+                MacroRecorder.stop(this);
+                hideMacroControl();
+            } else {
+                if (MacroRecorder.start(this)) updateMacroControl();
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    // ---------------- v161 宏运行确认浮窗：回放不直接跑，先弹带名称+运行+取消的窗，点绿三角才开始 ----------------
+
+    private View runConfirmRoot;
+    private android.widget.ImageView runConfirmPlay;
+    private android.widget.ImageView runConfirmClose;
+    private WindowManager.LayoutParams runConfirmParams;
+    private String runConfirmMacroId;
+    private android.widget.TextView runConfirmName;
+    private boolean runConfirmGroup;
+
+    /** 弹运行确认浮窗（可拖动）：卡片图标 / 球菜单 / 手势的回放都走这里（单宏或组合）；点绿三角开始，点 × 取消。 */
+    public void showMacroRunConfirm(String param) {
+        if (param == null || param.isEmpty()) return;
+        boolean group = param.startsWith("g:");
+        String id = group ? param.substring(2) : param;
+        org.json.JSONObject m = group ? MacroStore.getGroup(this, id) : MacroStore.get(this, id);
+        if (m == null) {
+            Toast.makeText(this, R.string.macro_not_found, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (runConfirmRoot != null) {
+            // 窗已开着：同目标保持原样，不同目标直接换名字
+            runConfirmMacroId = param;
+            runConfirmGroup = group;
+            if (runConfirmName != null) runConfirmName.setText(MacroStore.name(m));
+            return;
+        }
+        try {
+            android.widget.LinearLayout row = new android.widget.LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+            bg.setColor(0xCC1C1E23);
+            bg.setCornerRadius(dp(20));
+            row.setBackground(bg);
+
+            runConfirmName = new android.widget.TextView(this);
+            runConfirmName.setText(MacroStore.name(m));
+            runConfirmName.setTextSize(14f);
+            runConfirmName.setTextColor(0xFFFFFFFF);
+            runConfirmName.setSingleLine(true);
+            runConfirmName.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            runConfirmName.setMaxWidth((int) dp(200));
+            runConfirmName.setPadding((int) dp(14), 0, (int) dp(6), 0);
+            row.addView(runConfirmName, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+            runConfirmPlay = new android.widget.ImageView(this);
+            runConfirmPlay.setImageDrawable(androidx.core.content.ContextCompat.getDrawable(this, IconSet.resolve(this, "play")));
+            runConfirmPlay.setColorFilter(0xFF43A047);
+            runConfirmPlay.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+            runConfirmPlay.setPadding((int) dp(11), (int) dp(11), (int) dp(11), (int) dp(11));
+            runConfirmPlay.setOnClickListener(v -> onRunConfirmTap());
+            row.addView(runConfirmPlay, new LinearLayout.LayoutParams((int) dp(44), (int) dp(44)));
+
+            runConfirmClose = new android.widget.ImageView(this);
+            runConfirmClose.setImageDrawable(androidx.core.content.ContextCompat.getDrawable(this, IconSet.resolve(this, "close")));
+            runConfirmClose.setColorFilter(0xFFCFD3DA);
+            runConfirmClose.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+            runConfirmClose.setPadding((int) dp(11), (int) dp(11), (int) dp(11), (int) dp(11));
+            runConfirmClose.setOnClickListener(v -> hideRunConfirm());
+            row.addView(runConfirmClose, new LinearLayout.LayoutParams((int) dp(44), (int) dp(44)));
+
+            row.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            int cw = row.getMeasuredWidth(), ch = row.getMeasuredHeight();
+            WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                    WindowManager.LayoutParams.WRAP_CONTENT,
+                    WindowManager.LayoutParams.WRAP_CONTENT,
+                    overlayType(),
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                            | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                    PixelFormat.TRANSLUCENT);
+            lp.gravity = Gravity.TOP | Gravity.START;
+            // 默认屏幕顶部中间，避开状态栏触摸热区（和录制控制窗一样）
+            lp.x = Math.max(0, (screenW - cw) / 2);
+            lp.y = (int) topGuardPx();
+            if (Build.VERSION.SDK_INT >= 28) {
+                lp.layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+            }
+            if (Build.VERSION.SDK_INT >= 30) lp.setFitInsetsTypes(0);
+            attachRunConfirmDrag(row, lp, cw, ch);
+            windowManager.addView(row, lp);
+            runConfirmRoot = row;
+            runConfirmParams = lp;
+            runConfirmMacroId = param;
+            runConfirmGroup = group;
+        } catch (Throwable ignored) {}
+    }
+
+    /** 拖动运行确认浮窗：根节点接管拖动；命中运行/× 图标时让给图标自己点，拖和点互不打架。 */
+    private void attachRunConfirmDrag(final View v, final WindowManager.LayoutParams lp,
+                                      final int w, final int h) {
         v.setOnTouchListener(new View.OnTouchListener() {
             float downRawX, downRawY;
             int startX, startY;
             boolean moved;
+            boolean onIcon;
 
             @Override
             public boolean onTouch(View view, MotionEvent e) {
@@ -1743,8 +1947,10 @@ public class FloatBallService extends Service
                         startX = lp.x;
                         startY = lp.y;
                         moved = false;
-                        return true;
+                        onIcon = hitRunConfirmIcon(view, e.getX(), e.getY());
+                        return !onIcon; // 命中图标：让给图标处理点击；其余区域根节点接管拖动
                     case MotionEvent.ACTION_MOVE: {
+                        if (onIcon) return false;
                         float dx = e.getRawX() - downRawX;
                         float dy = e.getRawY() - downRawY;
                         if (!moved && (Math.abs(dx) > dp(6) || Math.abs(dy) > dp(6))) moved = true;
@@ -1767,31 +1973,34 @@ public class FloatBallService extends Service
         });
     }
 
-    private void updateMacroControl() {
-        if (macroCtlView == null) return;
-        macroCtlView.setText(MacroRecorder.isRecording() ? "■ 结束录制" : "● 开始录制");
+    private boolean hitRunConfirmIcon(View root, float x, float y) {
+        if (root == null) return false;
+        for (View child : new View[]{runConfirmPlay, runConfirmClose}) {
+            if (child != null && x >= child.getLeft() && x <= child.getRight()
+                    && y >= child.getTop() && y <= child.getBottom()) return true;
+        }
+        return false;
     }
 
-    private void hideMacroControl() {
-        try { if (macroCtlView != null) windowManager.removeViewImmediate(macroCtlView); } catch (Throwable ignored) {}
-        macroCtlView = null;
-        macroCtlParams = null;
+    private void onRunConfirmTap() {
+        String param = runConfirmMacroId;
+        boolean group = runConfirmGroup;
+        String id = (group && param != null && param.startsWith("g:")) ? param.substring(2) : param;
+        hideRunConfirm();
+        if (id == null || id.isEmpty()) return;
+        if (group) MacroPlayer.toggleGroup(this, id);
+        else MacroPlayer.toggle(this, id);
     }
 
-    private void onMacroControlTap() {
-        try {
-            int[] loc = new int[2];
-            macroCtlView.getLocationOnScreen(loc);
-            int w = macroCtlView.getWidth(), h = macroCtlView.getHeight();
-            // 这一下点悬浮窗的触摸要剔掉（开始和结束都是）
-            MacroRecorder.setExcludeRect(loc[0], loc[1], loc[0] + w, loc[1] + h);
-            if (MacroRecorder.isRecording()) {
-                MacroRecorder.stop(this);
-                hideMacroControl();
-            } else {
-                if (MacroRecorder.start(this)) updateMacroControl();
-            }
-        } catch (Throwable ignored) {}
+    private void hideRunConfirm() {
+        try { if (runConfirmRoot != null) windowManager.removeViewImmediate(runConfirmRoot); } catch (Throwable ignored) {}
+        runConfirmRoot = null;
+        runConfirmParams = null;
+        runConfirmName = null;
+        runConfirmPlay = null;
+        runConfirmClose = null;
+        runConfirmMacroId = null;
+        runConfirmGroup = false;
     }
 
     /** 顶部守卫高度：状态栏带区在本机约 188px(≈63dp)，取 70dp 留余量。 */

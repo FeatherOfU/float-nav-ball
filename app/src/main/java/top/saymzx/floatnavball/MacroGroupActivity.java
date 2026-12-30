@@ -237,6 +237,8 @@ public class MacroGroupActivity extends AppCompatActivity {
             chk.setPadding(dp(10), dp(4), dp(10), dp(4));
             top.addView(chk);
         } else {
+            // v162：组合卡片也加绿色运行图标，先弹运行确认浮窗
+            top.addView(iconBtn("play", 0xFF43A047, v -> requestRunConfirm(id)));
             top.addView(iconBtn("edit", 0xFF676D77, v -> {
                 Intent i = new Intent(this, MacroGroupEditActivity.class);
                 i.putExtra("groupId", id);
@@ -282,6 +284,16 @@ public class MacroGroupActivity extends AppCompatActivity {
         iv.setLayoutParams(new LinearLayout.LayoutParams(dp(40), dp(40)));
         iv.setOnClickListener(click);
         return iv;
+    }
+
+    /** v162：组合运行不直接跑，经 Service 弹运行确认浮窗（g: 参数）。 */
+    private void requestRunConfirm(String groupId) {
+        try {
+            Intent i = new Intent(this, FloatBallService.class);
+            i.setAction(FloatBallService.ACTION_MACRO_RUN_CONFIRM);
+            i.putExtra(FloatBallService.EXTRA_MACRO_ID, "g:" + groupId);
+            startService(i);
+        } catch (Throwable ignored) {}
     }
 
     // ---------------- 组合导出（连带引用的宏）/ 导入 ----------------

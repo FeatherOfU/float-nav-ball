@@ -534,6 +534,10 @@
     <string name="macro_group_times_title">重复次数（0 = 无限）</string>
     <string name="macro_group_add_child">＋ 添加子步骤</string>
     <string name="macro_group_step_count">%1$d 步</string>
+    <string name="macro_group_add_choose">＋ 添加选择器步骤</string>
+    <string name="macro_group_choose_title">选择器步骤</string>
+    <string name="macro_group_choose_active">生效：%1$s</string>
+    <string name="macro_group_choose_none">未点亮子步骤</string>
     <string name="macro_group_fail_mode">步骤失败时</string>
     <string name="macro_group_fail_skip">跳过，继续后面的步骤</string>
     <string name="macro_group_fail_abort">中止并结束回放</string>
@@ -583,7 +587,7 @@
     <!-- 操作录制页美化（方案B） -->
     <string name="macro_help_link">ⓘ 使用说明</string>
     <string name="macro_help_title">使用说明</string>
-    <string name="macro_help_text">1. 点「去录制」会弹出录制控制悬浮窗。\n2. 切到要录的 app，点悬浮窗「● 开始录制」→ 正常操作 → 点「■ 结束录制」。\n3. 点宏的「▶ 回放」即可回放；也可在动作库把「回放操作」绑到手势/菜单。\n4. 「组合」可以把多条宏和系统动作按顺序串起来。\n5. 回放时屏幕上的红点是触点位置；回放中点顶部「■ 停止回放」可停。</string>
+    <string name="macro_help_text">1. 点「去录制」会弹出录制控制悬浮窗。\n2. 切到要录的 app，点悬浮窗「开始录制」→ 正常操作 → 点「■ 结束录制」；窗右侧红 × 可取消关窗。\n3. 点宏/组合卡片上的绿色运行图标会弹出运行浮窗，点窗里的绿三角才开始回放；球菜单/手势绑定的回放也先弹这个浮窗。\n4. 「组合」可以把多条宏和系统动作按顺序串起来；组合里的「选择器步骤」可以挂多个子步骤、只点亮一个生效。\n5. 回放时屏幕上的红点是触点位置；回放中点顶部「■ 停止回放」可停。</string>
     <string name="macro_selected_count">已选 %1$d 项</string>
     <string name="macro_select_all">全选</string>
     <string name="macro_batch_delete_confirm">删除选中的 %1$d 条宏？</string>

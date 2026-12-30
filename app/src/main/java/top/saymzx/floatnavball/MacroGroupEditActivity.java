@@ -38,6 +38,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
     private static final int C_COND = 0xFF2A7FA8;
     private static final int C_YES = 0xFF1E9E5A;
     private static final int C_COUNT = 0xFF8A5A2A;
+    private static final int C_CHOOSE = 0xFFB0486A;
 
     private EditText nameEt;
     private TextView loopBtn;
@@ -292,6 +293,8 @@ public class MacroGroupEditActivity extends AppCompatActivity {
             return renderRepeat(st, list, idx, indent, parent, persist, views);
         } else if ("cond".equals(type)) {
             return renderCond(st, list, idx, indent, parent, persist, views);
+        } else if ("choose".equals(type)) {
+            return renderChoose(st, list, idx, indent, parent, persist, views);
         } else {
             return renderSimple(st, list, idx, indent, parent, type, persist, views);
         }
@@ -614,6 +617,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
                 "⟳  " + getString(R.string.macro_group_add_repeat),
                 "◈  " + getString(R.string.macro_group_cond_title)
                 , "⊕  " + getString(R.string.macro_group_add_counter)
+                , "◉  " + getString(R.string.macro_group_add_choose)
         };
         new AlertDialog.Builder(this)
                 .setTitle(R.string.macro_group_add_step)
@@ -644,6 +648,16 @@ public class MacroGroupEditActivity extends AppCompatActivity {
                         }
                         case 5: {
                             pickCounterOp(target, replaceIdx, persist, false, "");
+                            break;
+                        }
+                        case 6: {
+                            JSONObject st = new JSONObject();
+                            putSafe(st, "type", "choose");
+                            putSafe(st, "active", 0);
+                            putSafe(st, "steps", new JSONArray());
+                            putSafe(st, "gap", 300);
+                            insertStep(target, replaceIdx, st, persist);
+                            openChooseDialog(st, persist);
                             break;
                         }
                     }
@@ -779,6 +793,8 @@ public class MacroGroupEditActivity extends AppCompatActivity {
             pickAction(list, idx, persist, true, st.optString("binding", ""));
         } else if ("group".equals(type)) {
             pickGroup(list, idx, persist, true, st.optString("group", ""));
+        } else if ("choose".equals(type)) {
+            openChooseDialog(st, persist);
         } else {
             pickMacro(list, idx, persist, true, st.optString("macro", ""));
         }
@@ -824,6 +840,156 @@ public class MacroGroupEditActivity extends AppCompatActivity {
     }
 
     private static int parseClock(String s) {
+        return parseClockImpl(s);
+    }
+
+    // ---------------- v163 选择器步骤：多子步骤只点亮一个，回放跑点亮的 ----------------
+
+    private View renderChoose(final JSONObject st, final List<JSONObject> list, final int idx,
+                              final int indent, LinearLayout parent, final Runnable persist,
+                              final List<View> views) {
+        LinearLayout box = card(0xFFFFFFFF, 0xFFE9EBEF, 16);
+        SoftShadowFrameLayout wrap = shadowWrap(box);
+        if (indent > 0) ((LinearLayout.LayoutParams) wrap.getLayoutParams()).leftMargin = dp(indent);
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView dia = smallText("◉", 0xFFFFFFFF, 15f, null);
+        dia.setGravity(Gravity.CENTER);
+        dia.setBackground(roundBg(C_CHOOSE, 8, 0));
+        dia.setLayoutParams(new LinearLayout.LayoutParams(dp(30), dp(30)));
+        head.addView(dia);
+
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        blp.leftMargin = dp(10);
+        head.addView(body, blp);
+        JSONArray sub = st.optJSONArray("steps");
+        body.addView(smallText(getString(R.string.macro_group_choose_title) + " · "
+                + getString(R.string.macro_group_step_count, sub == null ? 0 : sub.length()),
+                0xFF1C1E23, 14f, null));
+        int active = st.optInt("active", -1);
+        String subLine;
+        if (sub != null && active >= 0 && active < sub.length()) {
+            JSONObject one = sub.optJSONObject(active);
+            subLine = getString(R.string.macro_group_choose_active,
+                    one == null ? getString(R.string.macro_group_deleted_macro) : stepName(one));
+        } else {
+            subLine = getString(R.string.macro_group_choose_none);
+        }
+        body.addView(smallText(subLine, 0xFF9AA0A8, 11f, null));
+
+        head.addView(chip(gapText(st), v -> openGapDialog(st)));
+        final View boxRef = wrap;
+        head.addView(iconBtn("edit", C_CHOOSE, v -> openChooseDialog(st, persist)));
+        head.addView(iconBtn("delete", 0xFFC8473B, v -> deleteStep(st, list, idx, persist)));
+        head.addView(dragHandle(list, idx, views, boxRef, persist));
+        box.addView(head);
+        parent.addView(wrap);
+        return wrap;
+    }
+
+    /** 选择器弹窗：点行点亮（单选）；子步骤可加/换/删；改动即时生效，点窗外关窗。 */
+    private void openChooseDialog(final JSONObject st, final Runnable persist) {
+        final List<JSONObject> subs = subList(st, "steps");
+        final Runnable[] rebuildRef = new Runnable[1];
+        // 改动统一收尾：把副本列表写回 st（加/换改的是 subList 副本，不写回卡片就永远空）、
+        // 重建弹窗行、刷新编辑页
+        final Runnable sync = () -> {
+            saveSub(st, "steps", subs);
+            if (rebuildRef[0] != null) rebuildRef[0].run();
+            if (persist != null) persist.run();
+            render();
+        };
+        final android.widget.LinearLayout box = new android.widget.LinearLayout(this);
+        box.setOrientation(android.widget.LinearLayout.VERTICAL);
+        // v168：底部留白补到跟顶上对齐（原来底边距 0，添加子步骤贴着窗底）
+        box.setPadding(dp(20), dp(8), dp(20), dp(18));
+        final android.widget.LinearLayout rows = new android.widget.LinearLayout(this);
+        rows.setOrientation(android.widget.LinearLayout.VERTICAL);
+        box.addView(rows, new android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT));
+        rebuildRef[0] = () -> {
+            rows.removeAllViews();
+            if (subs.isEmpty()) {
+                rows.addView(smallText(getString(R.string.macro_group_empty), 0xFF9AA0A8, 12f, null));
+                return;
+            }
+            for (int i = 0; i < subs.size(); i++) {
+                final int idx = i;
+                final JSONObject one = subs.get(i);
+                boolean act = st.optInt("active", -1) == idx;
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                TextView radio = smallText(act ? "◉" : "○", act ? C_CHOOSE : 0xFF9AA0A8, 16f, null);
+                radio.setPadding(dp(4), dp(4), dp(10), dp(4));
+                row.addView(radio);
+                TextView name = smallText(stepName(one), act ? 0xFF1C1E23 : 0xFF676D77, 14f, null);
+                row.addView(name, new LinearLayout.LayoutParams(0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                row.addView(iconBtn("edit", 0xFF676D77, v -> replaceChooseSub(subs, idx, sync)));
+                row.addView(iconBtn("delete", 0xFFC8473B, v -> {
+                    subs.remove(idx);
+                    int a = st.optInt("active", -1);
+                    if (idx == a) putSafe(st, "active", -1);
+                    else if (idx < a) putSafe(st, "active", a - 1);
+                    sync.run();
+                }));
+                row.setOnClickListener(v -> {
+                    putSafe(st, "active", idx);
+                    sync.run();
+                });
+                rows.addView(row);
+            }
+        };
+        rebuildRef[0].run();
+        TextView add = smallText(getString(R.string.macro_group_add_child), 0xFF676D77, 12f,
+                v -> showChooseAddSheet(subs, sync));
+        add.setPadding(dp(4), dp(8), dp(4), dp(10));
+        box.addView(add);
+        // v167：改动即时生效，确定/取消都不要，点窗外关窗
+        new AlertDialog.Builder(this).setTitle(R.string.macro_group_choose_title)
+                .setView(box)
+                .show();
+    }
+
+    private void replaceChooseSub(List<JSONObject> subs, int idx, Runnable sync) {
+        JSONObject one = subs.get(idx);
+        String t = one.optString("type", "macro");
+        if ("action".equals(t)) {
+            pickAction(subs, idx, sync, true, one.optString("binding", ""));
+        } else if ("group".equals(t)) {
+            pickGroup(subs, idx, sync, true, one.optString("group", ""));
+        } else {
+            pickMacro(subs, idx, sync, true, one.optString("macro", ""));
+        }
+    }
+
+    /** 选择器里加子步骤：口径同普通步骤，只放宏/动作/组合。 */
+    private void showChooseAddSheet(List<JSONObject> subs, Runnable sync) {
+        final String[] items = {
+                getString(R.string.macro_group_add_macro),
+                getString(R.string.macro_group_add_action),
+                getString(R.string.macro_group_add_group)
+        };
+        new AlertDialog.Builder(this).setTitle(R.string.macro_group_choose_title)
+                .setItems(items, (d, w) -> {
+                    switch (w) {
+                        case 0: pickMacro(subs, -1, sync, false, ""); break;
+                        case 1: pickAction(subs, -1, sync, false, ""); break;
+                        case 2: pickGroup(subs, -1, sync, false, ""); break;
+                    }
+                })
+                .setNegativeButton(R.string.macro_cancel, null)
+                .show();
+    }
+
+    private static int parseClockImpl(String s) {
         try {
             String[] p = s.trim().split(":");
             if (p.length != 2) return -1;

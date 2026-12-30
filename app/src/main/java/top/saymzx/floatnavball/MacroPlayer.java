@@ -328,6 +328,23 @@ public final class MacroPlayer {
             next.run();
             return;
         }
+        if ("choose".equals(type)) {
+            // v163：选择器步骤，子步骤里只跑点亮的那一条
+            JSONArray sub = st.optJSONArray("steps");
+            int active = st.optInt("active", -1);
+            if (sub == null || sub.length() == 0 || active < 0 || active >= sub.length()) {
+                logEnd(ent, "skip", appCtx.getString(R.string.macro_log_no_children));
+                next.run();
+                return;
+            }
+            JSONArray one = new JSONArray();
+            one.put(sub.optJSONObject(active));
+            runSteps(one, 0, stack, () -> {
+                logEnd(ent, "ok", null);
+                next.run();
+            }, depth + 1, childPrefix, fRootIdx, fRootTotal);
+            return;
+        }
         if ("repeat".equals(type)) {
             final int times = Math.max(0, st.optInt("times", 1));
             JSONArray sub = st.optJSONArray("steps");

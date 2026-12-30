@@ -328,7 +328,7 @@ public class MacroActivity extends AppCompatActivity {
         info.setPadding(0, dp(4), 0, 0);
         left.addView(info);
 
-        // 回放按钮去掉了，右边放三个图标：设置 / 导出（箭头向上）/ 删除
+        // v161：右边四个图标：运行（绿三角，先弹运行确认浮窗）/ 设置 / 导出（箭头向上）/ 删除
         if (selecting) {
             TextView chk = new TextView(this);
             chk.setText(sel ? "✓" : "○");
@@ -337,6 +337,7 @@ public class MacroActivity extends AppCompatActivity {
             chk.setPadding(dp(10), dp(4), dp(10), dp(4));
             top.addView(chk);
         } else {
+            top.addView(iconBtn("play", 0xFF43A047, v -> requestRunConfirm(id)));
             top.addView(iconBtn("settings", 0xFF676D77, v -> openSettings(m)));
             top.addView(iconBtn("export", 0xFF676D77, v -> {
                 List<JSONObject> one = new ArrayList<>();
@@ -393,6 +394,16 @@ public class MacroActivity extends AppCompatActivity {
                 })
                 .setNegativeButton(R.string.macro_cancel, null)
                 .show();
+    }
+
+    /** v161：运行不直接跑，经 Service 弹运行确认浮窗（可拖动，点绿三角才开始回放）。 */
+    private void requestRunConfirm(String macroId) {
+        try {
+            Intent i = new Intent(this, FloatBallService.class);
+            i.setAction(FloatBallService.ACTION_MACRO_RUN_CONFIRM);
+            i.putExtra(FloatBallService.EXTRA_MACRO_ID, macroId);
+            startService(i);
+        } catch (Throwable ignored) {}
     }
 
     private void confirmDelete(final JSONObject m) {

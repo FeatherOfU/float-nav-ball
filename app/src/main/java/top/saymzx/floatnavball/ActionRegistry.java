@@ -297,6 +297,9 @@ public final class ActionRegistry {
                 case A_MACRO:
                     if (param == null || param.isEmpty()) {
                         Toast.makeText(ctx, R.string.macro_not_found, Toast.LENGTH_SHORT).show();
+                    } else if (ctx instanceof FloatBallService) {
+                        // v161/v162：回放不直接跑（单宏、组合都一样），先弹运行确认浮窗，点窗里绿三角才开始
+                        ((FloatBallService) ctx).showMacroRunConfirm(param);
                     } else if (param.startsWith("g:")) {
                         MacroPlayer.toggleGroup(ctx, param.substring(2));
                     } else {
