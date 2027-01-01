@@ -161,6 +161,16 @@
             android:label="@string/macro_title" />
 
         <activity
+            android:name=".MacroFavoritesActivity"
+            android:exported="false"
+            android:label="@string/macro_fav_title" />
+
+        <!-- v219 触点编辑器：画布管空间、时间轴管时间 -->
+        <activity
+            android:name=".MacroStrokeEditActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".MacroGroupActivity"
             android:exported="false"
             android:label="@string/macro_group_title" />
@@ -169,6 +179,10 @@
             android:name=".MacroGroupEditActivity"
             android:exported="false"
             android:label="@string/macro_group_title" />
+
+        <activity
+            android:name=".ImageCaptureActivity"
+            android:exported="false" />
 
         <!-- 录屏授权中转：独立 task，避免把 App 主栈带到前台；弹完框即 finish -->
         <activity

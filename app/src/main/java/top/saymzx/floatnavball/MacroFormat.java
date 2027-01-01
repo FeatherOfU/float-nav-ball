@@ -10,6 +10,21 @@ public final class MacroFormat {
 
     private MacroFormat() {}
 
+    /** v184：给缺隐藏稳定 ID 的步骤补上（跳转步骤目标记 ID，排序插删不错位）。 */
+    public static void ensureSids(JSONArray arr) {
+        if (arr == null) return;
+        try {
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject st = arr.optJSONObject(i);
+                if (st == null) continue;
+                if (st.optString("sid", "").isEmpty()) {
+                    st.put("sid", "s" + java.util.UUID.randomUUID().toString().substring(0, 8));
+                }
+                for (String k : new String[]{"steps", "then", "else"}) ensureSids(st.optJSONArray(k));
+            }
+        } catch (Throwable ignored) {}
+    }
+
     /** 条件描述：判断 · 前台应用 = 微信 / 判断 · 屏幕方向 = 横屏 ……；空条件返回「未设置」。 */
     public static String cond(Context ctx, JSONObject c) {
         if (c == null) return ctx.getString(R.string.macro_group_cond_unset);
@@ -47,6 +62,14 @@ public final class MacroFormat {
             if ("count".equals(kind)) {
                 return ctx.getString(R.string.macro_group_cond_desc_count, c.optInt("value", 3));
             }
+            if ("image".equals(kind)) {
+                return ctx.getString(R.string.macro_group_cond_desc_image, c.optInt("thr", 80));
+            }
+            if ("text".equals(kind)) {
+                String t = c.optString("text", "");
+                if (t.isEmpty()) return ctx.getString(R.string.macro_group_cond_text_unset);
+                return ctx.getString(R.string.macro_group_cond_desc_text, t);
+            }
             String pkg = c.optString("pkg", "");
             String label = pkg;
             if (!pkg.isEmpty()) {
@@ -66,6 +89,9 @@ public final class MacroFormat {
     public static String stepLabel(Context ctx, JSONObject st) {
         String type = st.optString("type", "macro");
         try {
+            // v195：自定义名字优先（回放气泡/运行日志显示人话名）
+            String custom = st.optString("name", "").trim();
+            if (!custom.isEmpty()) return custom;
             if ("action".equals(type)) {
                 return ctx.getString(R.string.macro_group_step_action,
                         ActionRegistry.name(ctx, st.optString("binding", "")));
@@ -97,6 +123,10 @@ public final class MacroFormat {
                     }
                 }
                 return ctx.getString(R.string.macro_group_choose_title);
+            }
+            if ("jump".equals(type)) {
+                return ctx.getString(R.string.macro_group_jump_title)
+                        + " · 等 " + st.optInt("gap", 300) + "ms";
             }
             JSONObject m = MacroStore.get(ctx, st.optString("macro", ""));
             return ctx.getString(R.string.macro_group_step_macro,

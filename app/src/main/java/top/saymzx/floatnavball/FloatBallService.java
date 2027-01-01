@@ -123,6 +123,9 @@ public class FloatBallService extends Service
     public static final String ACTION_MACRO_CTL = "top.saymzx.floatnavball.MACRO_CTL";
     public static final String ACTION_MACRO_RUN_CONFIRM = "top.saymzx.floatnavball.MACRO_RUN_CONFIRM";
     public static final String EXTRA_MACRO_ID = "macro_id";
+    public static final String ACTION_TEMPLATE_CAPTURE_CTL = "top.saymzx.floatnavball.TEMPLATE_CAPTURE_CTL";
+    public static final String ACTION_TEMPLATE_TEST_CTL = "top.saymzx.floatnavball.TEMPLATE_TEST_CTL";
+    public static final String EXTRA_COND_JSON = "cond_json";
     /** 强制旋转调试入口（仅同包可发）：走 startForceRotate 真实路径，adb 验证换会话用。 */
     public static final String ACTION_FORCE_ROTATE = "top.saymzx.floatnavball.FORCE_ROTATE";
     // 通知栏「重新显示悬浮球」动作：把球重新显示出来（不用回主页）
@@ -553,6 +556,14 @@ public class FloatBallService extends Service
         }
         if (intent != null && ACTION_MACRO_RUN_CONFIRM.equals(intent.getAction())) {
             showMacroRunConfirm(intent.getStringExtra(EXTRA_MACRO_ID)); // v161 运行确认浮窗
+            return START_STICKY;
+        }
+        if (intent != null && ACTION_TEMPLATE_CAPTURE_CTL.equals(intent.getAction())) {
+            showTemplateCaptureCtl(); // v176 图像条件截屏控制浮窗
+            return START_STICKY;
+        }
+        if (intent != null && ACTION_TEMPLATE_TEST_CTL.equals(intent.getAction())) {
+            showTemplateTestCtl(intent.getStringExtra(EXTRA_COND_JSON)); // v181 试匹配控制浮窗
             return START_STICKY;
         }
         if (intent != null && ACTION_FORCE_ROTATE.equals(intent.getAction())) {
@@ -1325,19 +1336,44 @@ public class FloatBallService extends Service
         ActionRegistry.run(this, actionId, this::performGlobalNav);
     }
 
-    /** 长按悬浮球 0.7s：打开应用主界面。 */
+    /** 长按悬浮球 0.7s / 右滑手势：打开本软件——优先原样置顶回上次停留的页面。 */
     private void openMainActivity() {
         if (dragging) return;
         longPressShown = true;
+        // v198：先查自己任务的顶页面原样置顶（在录制页就回录制页，不回主页重置）；
+        // 没有任务才退回打开主页
+        if (resumeOwnTaskTop()) return;
         try {
             Intent i = new Intent(this, MainActivity.class);
-            // SINGLE_TOP + CLEAR_TOP：主页已在栈中就复用并清掉其上页面，避免反复右滑堆叠多个主页
+            // v197：SINGLE_TOP 主页在顶就复用；REORDER_TO_FRONT 主页埋在栈里时提到顶且不清栈
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                     | Intent.FLAG_ACTIVITY_SINGLE_TOP
-                    | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                    | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
             startActivity(i);
         } catch (Throwable ignored) {
         }
+    }
+
+    /** v198：把本应用自己任务的顶 Activity 拉回前台（SINGLE_TOP 复用顶实例，滚动状态不丢）。
+     *  Android 10+ getRunningTasks 只返回调用者自己的任务，正好够用；查不到回 false 走主页兜底。 */
+    private boolean resumeOwnTaskTop() {
+        try {
+            android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+            if (am == null) return false;
+            String pkg = getPackageName();
+            java.util.List<android.app.ActivityManager.RunningTaskInfo> tasks = am.getRunningTasks(5);
+            if (tasks == null) return false;
+            for (android.app.ActivityManager.RunningTaskInfo t : tasks) {
+                if (t.topActivity != null && pkg.equals(t.topActivity.getPackageName())) {
+                    Intent i = new Intent();
+                    i.setComponent(t.topActivity);
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                    startActivity(i);
+                    return true;
+                }
+            }
+        } catch (Throwable ignored) {}
+        return false;
     }
 
     // ---------------------------------------------------------------- 手势模式核心
@@ -2021,6 +2057,238 @@ public class FloatBallService extends Service
         return dp(70);
     }
 
+    // ---------------- v176 图像条件截屏控制浮窗（剪刀 + 红 ×，样式同录制控制窗） ----------------
+
+    private View templateCtlView;
+    private android.widget.ImageView templateCtlScissors;
+    private android.widget.ImageView templateCtlClose;
+
+    /** 弹截屏控制浮窗：先切到要截的界面，点剪刀才真截屏进裁切页；× 取消。 */
+    private void showTemplateCaptureCtl() {
+        if (templateCtlView != null) return;
+        try {
+            android.widget.LinearLayout row = new android.widget.LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+            bg.setColor(0xCC1C1E23);
+            bg.setCornerRadius(dp(22));
+            row.setBackground(bg);
+            row.setPadding((int) dp(6), (int) dp(4), (int) dp(6), (int) dp(4));
+
+            templateCtlScissors = new android.widget.ImageView(this);
+            templateCtlScissors.setImageDrawable(androidx.core.content.ContextCompat.getDrawable(this, IconSet.resolve(this, "scissors")));
+            templateCtlScissors.setColorFilter(0xFFFFFFFF);
+            templateCtlScissors.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+            templateCtlScissors.setPadding((int) dp(8), (int) dp(8), (int) dp(8), (int) dp(8));
+            templateCtlScissors.setOnClickListener(v -> onTemplateCaptureTap());
+            row.addView(templateCtlScissors, new LinearLayout.LayoutParams((int) dp(40), (int) dp(40)));
+
+            templateCtlClose = new android.widget.ImageView(this);
+            templateCtlClose.setImageDrawable(androidx.core.content.ContextCompat.getDrawable(this, IconSet.resolve(this, "close")));
+            templateCtlClose.setColorFilter(0xFFEF5350);
+            templateCtlClose.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+            templateCtlClose.setPadding((int) dp(8), (int) dp(8), (int) dp(8), (int) dp(8));
+            templateCtlClose.setOnClickListener(v -> hideTemplateCaptureCtl());
+            row.addView(templateCtlClose, new LinearLayout.LayoutParams((int) dp(40), (int) dp(40)));
+
+            row.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            int cw = row.getMeasuredWidth(), ch = row.getMeasuredHeight();
+            WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                    WindowManager.LayoutParams.WRAP_CONTENT,
+                    WindowManager.LayoutParams.WRAP_CONTENT,
+                    overlayType(),
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                            | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                    PixelFormat.TRANSLUCENT);
+            lp.gravity = Gravity.TOP | Gravity.START;
+            lp.x = Math.max(0, (screenW - cw) / 2);
+            lp.y = (int) topGuardPx();
+            if (Build.VERSION.SDK_INT >= 28) {
+                lp.layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+            }
+            if (Build.VERSION.SDK_INT >= 30) lp.setFitInsetsTypes(0);
+            windowManager.addView(row, lp);
+            templateCtlView = row;
+            // v180：提示 toast 去掉——它消失前要等，点慢了还会被截进图里；浮窗本身截之前已收
+        } catch (Throwable ignored) {}
+    }
+
+    private void onTemplateCaptureTap() {
+        hideTemplateCaptureCtl();
+        try {
+            // v178：点剪刀这一刻就截图（浮窗已收、目标界面还在），存缓存文件再进裁切页。
+            // 之前是裁切页 onCreate 里截，截图命令和它自己窗口绘制 race，会拍到自己。
+            final java.io.File f = new java.io.File(getCacheDir(), "fnb_tpl_screen.png");
+            new Thread(() -> {
+                try {
+                    android.graphics.Bitmap b = TemplateMatcher.captureScreen();
+                    if (b != null) {
+                        java.io.FileOutputStream os = new java.io.FileOutputStream(f);
+                        b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, os);
+                        os.flush();
+                        os.close();
+                        b.recycle();
+                    }
+                } catch (Throwable ignored) {}
+                new android.os.Handler(android.os.Looper.getMainLooper())
+                        .post(() -> launchTemplateCapture(f));
+            }).start();
+        } catch (Throwable ignored) {}
+    }
+
+    private void launchTemplateCapture(java.io.File screenFile) {
+        try {
+            Intent i = new Intent(this, ImageCaptureActivity.class);
+            // v177：单实例保护——连点剪刀不要叠第二层裁切页
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            i.putExtra(ImageCaptureActivity.EXTRA_SCREEN_FILE, screenFile.getAbsolutePath());
+            startActivity(i);
+        } catch (Throwable ignored) {}
+    }
+
+    private void hideTemplateCaptureCtl() {
+        try { if (templateCtlView != null) windowManager.removeViewImmediate(templateCtlView); } catch (Throwable ignored) {}
+        templateCtlView = null;
+        templateCtlScissors = null;
+        templateCtlClose = null;
+    }
+
+    // ---------------- v181 试匹配控制浮窗（放大镜 + 红 ×） ----------------
+
+    private View templateTestView;
+    private android.widget.ImageView templateTestIcon;
+    private android.widget.ImageView templateTestClose;
+
+    /** 切到要判的界面后点放大镜：截当前屏跟模板匹配报相似度；× 取消。样式同截屏控制浮窗。 */
+    private void showTemplateTestCtl(final String condJson) {
+        if (templateTestView != null) return;
+        try {
+            android.widget.LinearLayout row = new android.widget.LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+            bg.setColor(0xCC1C1E23);
+            bg.setCornerRadius(dp(22));
+            row.setBackground(bg);
+            row.setPadding((int) dp(6), (int) dp(4), (int) dp(6), (int) dp(4));
+
+            templateTestIcon = new android.widget.ImageView(this);
+            templateTestIcon.setImageDrawable(androidx.core.content.ContextCompat.getDrawable(this, IconSet.resolve(this, "search")));
+            templateTestIcon.setColorFilter(0xFFFFFFFF);
+            templateTestIcon.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+            templateTestIcon.setPadding((int) dp(8), (int) dp(8), (int) dp(8), (int) dp(8));
+            templateTestIcon.setOnClickListener(v -> onTemplateTestTap(condJson));
+            row.addView(templateTestIcon, new LinearLayout.LayoutParams((int) dp(40), (int) dp(40)));
+
+            templateTestClose = new android.widget.ImageView(this);
+            templateTestClose.setImageDrawable(androidx.core.content.ContextCompat.getDrawable(this, IconSet.resolve(this, "close")));
+            templateTestClose.setColorFilter(0xFFEF5350);
+            templateTestClose.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+            templateTestClose.setPadding((int) dp(8), (int) dp(8), (int) dp(8), (int) dp(8));
+            templateTestClose.setOnClickListener(v -> hideTemplateTestCtl());
+            row.addView(templateTestClose, new LinearLayout.LayoutParams((int) dp(40), (int) dp(40)));
+
+            row.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            int cw = row.getMeasuredWidth(), ch = row.getMeasuredHeight();
+            WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                    WindowManager.LayoutParams.WRAP_CONTENT,
+                    WindowManager.LayoutParams.WRAP_CONTENT,
+                    overlayType(),
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                            | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                    PixelFormat.TRANSLUCENT);
+            lp.gravity = Gravity.TOP | Gravity.START;
+            lp.x = Math.max(0, (screenW - cw) / 2);
+            lp.y = (int) topGuardPx();
+            if (Build.VERSION.SDK_INT >= 28) {
+                lp.layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+            }
+            if (Build.VERSION.SDK_INT >= 30) lp.setFitInsetsTypes(0);
+            windowManager.addView(row, lp);
+            templateTestView = row;
+        } catch (Throwable ignored) {}
+    }
+
+    private void onTemplateTestTap(final String condJson) {
+        hideTemplateTestCtl();
+        new Thread(() -> {
+            org.json.JSONObject cond;
+            try {
+                cond = new org.json.JSONObject(condJson == null ? "{}" : condJson);
+            } catch (Throwable t) {
+                cond = new org.json.JSONObject();
+            }
+            // v215 文字条件试识别：识别文本 + 命中/未命中报 Toast
+            if ("text".equals(cond.optString("kind", ""))) {
+                String txt = null;
+                int state = 0;
+                try {
+                    txt = TextMatcher.recognizeScreen(cond);
+                    if (txt == null) state = -1;
+                } catch (Throwable t) {
+                    state = -2;
+                }
+                final int stF = state;
+                final String txtF = txt;
+                final boolean okF = stF == 0 && txtF != null
+                        && txtF.replaceAll("\\s+", "")
+                        .contains(cond.optString("text", "").replaceAll("\\s+", ""));
+                new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+                    if (stF == -2) {
+                        Toast.makeText(this, R.string.macro_log_text_err, Toast.LENGTH_LONG).show();
+                    } else if (stF == -1) {
+                        Toast.makeText(this, R.string.macro_group_cond_image_need_shizuku,
+                                Toast.LENGTH_LONG).show();
+                    } else {
+                        String t = txtF == null ? "" : txtF.replaceAll("\\s+", " ").trim();
+                        if (t.length() > 40) t = t.substring(0, 40) + "…";
+                        Toast.makeText(this, getString(okF
+                                        ? R.string.macro_group_cond_text_test_hit
+                                        : R.string.macro_group_cond_text_test_miss, t),
+                                Toast.LENGTH_LONG).show();
+                    }
+                });
+                return;
+            }
+            int sim = -1;
+            int thr = 80;
+            try {
+                thr = cond.optInt("thr", 80);
+                sim = TemplateMatcher.matchScreen(cond);
+            } catch (Throwable t) {
+                sim = -1;
+            }
+            final int simF = sim;
+            final int thrF = thr;
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+                if (simF == -2) {
+                    Toast.makeText(this, R.string.macro_group_cond_image_matcherr,
+                            Toast.LENGTH_LONG).show();
+                } else if (simF < 0) {
+                    Toast.makeText(this, R.string.macro_group_cond_image_need_shizuku,
+                            Toast.LENGTH_LONG).show();
+                } else {
+                    Toast.makeText(this,
+                            getString(R.string.macro_group_cond_image_test_result, simF, thrF),
+                            Toast.LENGTH_LONG).show();
+                }
+            });
+        }).start();
+    }
+
+    private void hideTemplateTestCtl() {
+        try { if (templateTestView != null) windowManager.removeViewImmediate(templateTestView); } catch (Throwable ignored) {}
+        templateTestView = null;
+        templateTestIcon = null;
+        templateTestClose = null;
+    }
+
     // ---------------------------------------------------------------- 自动回睡
 
     private boolean isNearBottom() {
@@ -2041,12 +2309,16 @@ public class FloatBallService extends Service
     private void scheduleAutoHideIfNeeded() {
         autoHideHandler.removeCallbacks(autoHideRunnable);
         if (dragging || !ballAttached || ballState != STATE_NORMAL) return;
+        // v174：球菜单 / 侧面板开着时不排程——否则 2s 后球收起，forceRemoveMenu 把开着的菜单一起掀掉
+        if (menuOpen || panelOpen) return;
         if (!shouldAutoHide()) return;
         autoHideHandler.postDelayed(autoHideRunnable, AUTO_HIDE_DELAY_MS);
     }
 
     private void autoHideNow() {
-        if (!dragging && ballAttached && ballState == STATE_NORMAL && shouldAutoHide()) {
+        // v174：面板/菜单开着时即使有在途倒计时也不执行（双保险）
+        if (!dragging && ballAttached && ballState == STATE_NORMAL
+                && !menuOpen && !panelOpen && shouldAutoHide()) {
             hideBallToRecall();
         }
     }
@@ -3856,6 +4128,109 @@ public class FloatBallService extends Service
         listView.setOnItemClickListener((parent, view, which, id) -> {
             picker.dismiss();
             onPick.accept(shown.get(which));
+        });
+        picker.show();
+    }
+
+    /** v201 操作收藏夹浮层：圆角弹窗+搜索；点行弹运行确认浮窗（宏/组合同球菜单入口）。 */
+    public void showFavoritesDialog() {
+        final List<MacroFavs.Fav> list0 = new ArrayList<>();
+        for (MacroFavs.Fav f : MacroFavs.list(this)) if (f.src != null) list0.add(f);
+        if (list0.isEmpty()) {
+            Toast.makeText(this, R.string.macro_fav_empty, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        LinearLayout box = new LinearLayout(VisualContext.wrap(this));
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) dp(16);
+        box.setPadding(pad, pad, pad, 0);
+
+        android.widget.EditText search = new android.widget.EditText(VisualContext.wrap(this));
+        search.setHint(R.string.macro_fav_search);
+        search.setSingleLine(true);
+        search.setBackgroundResource(R.drawable.search_box_bg);
+        search.setPadding((int) dp(40), (int) dp(12), (int) dp(12), (int) dp(12));
+        search.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_search, 0, 0, 0);
+        box.addView(search, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        final List<MacroFavs.Fav> shown = new ArrayList<>(list0);
+        final android.widget.ArrayAdapter<MacroFavs.Fav> adapter =
+                new android.widget.ArrayAdapter<MacroFavs.Fav>(this, 0, shown) {
+                    @Override public View getView(int position, View convertView, ViewGroup parent) {
+                        LinearLayout row = (LinearLayout) convertView;
+                        if (row == null) {
+                            row = new LinearLayout(getContext());
+                            row.setOrientation(LinearLayout.HORIZONTAL);
+                            row.setGravity(Gravity.CENTER_VERTICAL);
+                            row.setPadding((int) dp(4), (int) dp(10), (int) dp(4), (int) dp(10));
+                            TextView badge = new TextView(getContext());
+                            badge.setTextSize(13f);
+                            badge.setTextColor(0xFFFFFFFF);
+                            badge.setGravity(Gravity.CENTER);
+                            badge.setLayoutParams(new LinearLayout.LayoutParams((int) dp(26), (int) dp(26)));
+                            row.addView(badge);
+                            TextView name = new TextView(getContext());
+                            name.setTextSize(14f);
+                            name.setTextColor(0xFF1C1E23);
+                            name.setSingleLine(true);
+                            name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                            LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(0,
+                                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                            nlp.setMargins((int) dp(10), 0, 0, 0);
+                            row.addView(name, nlp);
+                            row.setTag(new TextView[]{badge, name});
+                        }
+                        MacroFavs.Fav f = shown.get(position);
+                        TextView[] parts = (TextView[]) row.getTag();
+                        boolean g = MacroFavs.KIND_GROUP.equals(f.kind);
+                        parts[0].setText(g ? "▣" : "▤");
+                        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+                        bg.setColor(g ? 0xFF2E8B6B : 0xFF56606E);
+                        bg.setCornerRadius((int) dp(8));
+                        parts[0].setBackground(bg);
+                        parts[1].setText(f.name);
+                        return row;
+                    }
+                };
+        android.widget.ListView listView = new android.widget.ListView(this);
+        listView.setAdapter(adapter);
+        listView.setDividerHeight(0);
+        box.addView(listView, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, (int) dp(280)));
+
+        search.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            public void afterTextChanged(android.text.Editable s) {
+                String q = s.toString().trim().toLowerCase();
+                shown.clear();
+                for (MacroFavs.Fav f : list0) {
+                    if (q.isEmpty() || f.name.toLowerCase().contains(q)) shown.add(f);
+                }
+                adapter.notifyDataSetChanged();
+            }
+        });
+
+        android.app.AlertDialog picker = new android.app.AlertDialog.Builder(this)
+                .setTitle(R.string.macro_fav_title)
+                .setView(box)
+                .setNegativeButton(R.string.cancel, null)
+                .create();
+        try {
+            android.view.Window w = picker.getWindow();
+            if (w != null) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    w.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
+                } else {
+                    w.setType(WindowManager.LayoutParams.TYPE_PHONE);
+                }
+            }
+        } catch (Throwable ignored) { }
+        listView.setOnItemClickListener((parent, view, which, id) -> {
+            picker.dismiss();
+            MacroFavs.Fav f = shown.get(which);
+            showMacroRunConfirm(MacroFavs.KIND_GROUP.equals(f.kind) ? "g:" + f.id : f.id);
         });
         picker.show();
     }

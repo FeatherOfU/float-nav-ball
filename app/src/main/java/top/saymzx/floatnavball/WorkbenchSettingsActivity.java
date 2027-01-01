@@ -38,7 +38,7 @@ public class WorkbenchSettingsActivity extends AppCompatActivity {
                 Prefs.setWorkbenchEntryEnabled(this, c));
         ImageButton newBtn = findViewById(R.id.wbPresetNew);
         newBtn.setImageResource(IconSet.resolve(this, "add"));
-        newBtn.setColorFilter(0xFF1C1E23);
+        newBtn.setColorFilter(Night.ink(this));
         newBtn.setOnClickListener(v -> newPreset());
         rebuildPresetList();
     }
@@ -71,7 +71,7 @@ public class WorkbenchSettingsActivity extends AppCompatActivity {
         TextView name = new TextView(this);
         name.setText(p.name);
         name.setTextSize(15f);
-        name.setTextColor(0xFF1C1E23);
+        name.setTextColor(Night.ink(this));
         name.setSingleLine(true);
         name.setPadding(dp(2), dp(4), dp(8), dp(4));
         // 名字不拉伸：点名字本身才触发重命名，空白留给「点行打开」
@@ -103,8 +103,8 @@ public class WorkbenchSettingsActivity extends AppCompatActivity {
         row.addView(icons);
 
         // 行尾两图标（主人裁 v147）：编辑（铅笔，废六点阵）/ 删除；重命名改点名字触发
-        row.addView(rowIcon(this, "edit", 0xFF5F6368, v -> editPreset(p, idx)));
-        row.addView(rowIcon(this, "delete", 0xFF5F6368, v -> deletePreset(p.name, idx)));
+        row.addView(rowIcon(this, "edit", Night.sub(this), v -> editPreset(p, idx)));
+        row.addView(rowIcon(this, "delete", Night.sub(this), v -> deletePreset(p.name, idx)));
         name.setOnClickListener(v -> renamePreset(p.name, idx));
         row.setOnClickListener(v -> openPreset(p));
         return row;

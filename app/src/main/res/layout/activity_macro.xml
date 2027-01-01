@@ -5,45 +5,53 @@
     android:layout_height="match_parent"
     android:background="@color/background">
 
-    <ScrollView android:clipChildren="false" android:clipToPadding="false"
+    <!-- v202：左右滑动切换宏/组合；v211：垂直滚动进两页各自独立，顶部标签固定 -->
+    <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="match_parent">
+        android:layout_height="match_parent"
+        android:clipChildren="false" android:clipToPadding="false"
+        android:orientation="vertical"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:paddingTop="10dp">
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp"
-            android:paddingTop="10dp"
-            android:paddingBottom="96dp"> android:clipChildren="false" android:clipToPadding="false"
-
-            <!-- v170：顶部标签 宏/组合（激活半段深色填充，样式在 Java 里上） -->
-            <LinearLayout
+            <!-- v170：顶部标签 宏/组合；v204：高亮改独立胶囊，跟手指连续滑 -->
+            <FrameLayout
                 android:id="@+id/macroTabs"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center_vertical">
+                android:layout_height="wrap_content">
 
-                <TextView
-                    android:id="@+id/macroTabMacro"
+                <View
+                    android:id="@+id/tabPill"
                     android:layout_width="0dp"
                     android:layout_height="38dp"
-                    android:layout_weight="1"
-                    android:gravity="center"
-                    android:text="@string/macro_tab_macro"
-                    android:textSize="15sp" />
+                    android:layout_gravity="start|center_vertical" />
 
-                <TextView
-                    android:id="@+id/macroTabGroup"
-                    android:layout_width="0dp"
-                    android:layout_height="38dp"
-                    android:layout_weight="1"
-                    android:gravity="center"
-                    android:text="@string/macro_tab_group"
-                    android:textSize="15sp" />
-            </LinearLayout>
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
+
+                    <TextView
+                        android:id="@+id/macroTabMacro"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_weight="1"
+                        android:gravity="center"
+                        android:text="@string/macro_tab_macro"
+                        android:textSize="15sp" />
+
+                    <TextView
+                        android:id="@+id/macroTabGroup"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_weight="1"
+                        android:gravity="center"
+                        android:text="@string/macro_tab_group"
+                        android:textSize="15sp" />
+                </LinearLayout>
+            </FrameLayout>
 
             <!-- v169：备份全部链接放左，使用说明放右，左右呼应 -->
             <LinearLayout
@@ -78,32 +86,105 @@
                     android:textSize="12sp" />
             </LinearLayout>
 
-            <LinearLayout
-                android:id="@+id/macroList"
+            <!-- v204：HorizontalScrollView 承载双面板，scrollX 驱动跟手切换；
+                 行宽=内容宽，不存在平移+裁剪的坑 -->
+            <top.saymzx.floatnavball.PagerScrollView
+                android:id="@+id/pagerHost"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical" />
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/pagerRow"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:orientation="horizontal">
+
+                    <!-- v211：两页各自独立垂直滚动；底部留 96dp 给圆按钮悬浮区 -->
+                    <ScrollView
+                        android:layout_width="wrap_content"
+                        android:layout_height="match_parent"
+                        android:fillViewport="true"
+                        android:scrollbars="none">
+
+                        <LinearLayout
+                            android:id="@+id/macroList"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:paddingBottom="108dp" />
+                    </ScrollView>
+
+                    <ScrollView
+                        android:layout_width="wrap_content"
+                        android:layout_height="match_parent"
+                        android:fillViewport="true"
+                        android:scrollbars="none">
+
+                        <LinearLayout
+                            android:id="@+id/macroListGroup"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:paddingBottom="108dp" />
+                    </ScrollView>
+                </LinearLayout>
+            </top.saymzx.floatnavball.PagerScrollView>
         </LinearLayout>
-    </ScrollView>
 
-    <!-- v170：左下创建 FAB（宏标签=去录制，组合标签=新建组合），样式同右下导入 FAB -->
-    <ImageView
-        android:id="@+id/btnMacroPlus"
-        android:layout_width="56dp"
-        android:layout_height="56dp"
-        android:layout_gravity="bottom|start"
-        android:layout_margin="20dp"
-        android:padding="16dp"
-        android:scaleType="centerInside"
-        android:contentDescription="@string/macro_record" />
+    <!-- v205 P5平铺：三纯圆同一水平线，深色＋居中更大，白☆↓两侧同高；圆形均匀淡光晕 -->
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="14dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
 
-    <ImageView
-        android:id="@+id/btnMacroImportFab"
-        android:layout_width="56dp"
-        android:layout_height="56dp"
-        android:layout_gravity="bottom|end"
-        android:layout_margin="20dp"
-        android:padding="16dp"
-        android:scaleType="centerInside"
-        android:contentDescription="@string/macro_import" />
+        <top.saymzx.floatnavball.view.SoftShadowFrameLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            app:shadowCircular="true">
+
+            <ImageView
+                android:id="@+id/btnMacroFav"
+                android:layout_width="52dp"
+                android:layout_height="52dp"
+                android:padding="13dp"
+                android:scaleType="centerInside"
+                android:contentDescription="@string/macro_fav_title" />
+        </top.saymzx.floatnavball.view.SoftShadowFrameLayout>
+
+        <top.saymzx.floatnavball.view.SoftShadowFrameLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="0dp"
+            app:shadowCircular="true"
+            app:shadowAlpha="64">
+
+            <ImageView
+                android:id="@+id/btnMacroPlus"
+                android:layout_width="64dp"
+                android:layout_height="64dp"
+                android:padding="17dp"
+                android:scaleType="centerInside"
+                android:contentDescription="@string/macro_record" />
+        </top.saymzx.floatnavball.view.SoftShadowFrameLayout>
+
+        <top.saymzx.floatnavball.view.SoftShadowFrameLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="0dp"
+            app:shadowCircular="true">
+
+            <ImageView
+                android:id="@+id/btnMacroImportFab"
+                android:layout_width="52dp"
+                android:layout_height="52dp"
+                android:padding="13dp"
+                android:scaleType="centerInside"
+                android:contentDescription="@string/macro_import" />
+        </top.saymzx.floatnavball.view.SoftShadowFrameLayout>
+    </LinearLayout>
 </FrameLayout>

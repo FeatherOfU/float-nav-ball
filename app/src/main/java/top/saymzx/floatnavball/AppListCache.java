@@ -43,7 +43,7 @@ public final class AppListCache {
     }
 
     private static final String PREF_NAME = "app_list_cache";
-    private static final String KEY_APPS = "apps_v1";
+    private static final String KEY_APPS = "apps_v2"; // v196：v1 缓存把本软件自己滤掉了，换键强制重扫
     private static volatile List<Entry> cached = null;
 
     private AppListCache() {}
@@ -119,7 +119,8 @@ public final class AppListCache {
         HashSet<String> seen = new HashSet<>();
         for (ResolveInfo ri : all) {
             String pkg = ri.activityInfo.packageName;
-            if (pkg == null || pkg.startsWith("top.saymzx.floatnavball")) continue;
+            // v196：不再屏蔽本软件自己——主人要能在启动指定应用里选它
+            if (pkg == null) continue;
             if (!seen.add(pkg)) continue;
             String label = ri.loadLabel(pm).toString();
             out.add(new Entry(pkg, ri.activityInfo.name, label));

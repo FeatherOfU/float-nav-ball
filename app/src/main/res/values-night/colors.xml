@@ -17,6 +17,7 @@
     <color name="text_tertiary">#7E858F</color>
     <color name="green_ok">#4FD08A</color>
     <color name="amber_warn">#E5A44A</color>
+    <color name="link_blue">#7CC0E8</color>
     <!-- 按压高亮底（setting_row_bg / onboard_card_selector 引用） -->
     <color name="row_press">#2A2F36</color>
     <color name="onboard_selected">#242A31</color>

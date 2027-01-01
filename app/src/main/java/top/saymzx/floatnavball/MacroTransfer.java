@@ -195,6 +195,7 @@ public final class MacroTransfer {
                     JSONObject st = steps.optJSONObject(k);
                     if (st != null) remapDeep(st, map, gmap);
                 }
+                MacroFormat.ensureSids(steps); // v184：导入的组合补隐藏稳定 ID
             }
             if (addedG > 0) MacroStore.saveGroups(ctx, gex);
         } catch (Throwable ignored) {}

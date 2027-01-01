@@ -19,6 +19,7 @@
     <color name="text_tertiary">#9AA0A8</color>
     <color name="green_ok">#1E9E5A</color>
     <color name="amber_warn">#C77700</color>
+    <color name="link_blue">#2A7FA8</color>
     <!-- 按压高亮底 / 引导卡片选中底（夜间目录覆盖） -->
     <color name="row_press">#EDEFF2</color>
     <color name="onboard_selected">#F0F3F7</color>

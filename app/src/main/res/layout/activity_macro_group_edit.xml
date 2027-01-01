@@ -81,7 +81,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/macro_log_button"
-                    android:textColor="#2A7FA8"
+                    android:textColor="@color/link_blue"
                     android:textSize="12sp"
                     android:paddingStart="10dp"
                     android:paddingTop="6dp"

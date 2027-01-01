@@ -47,6 +47,8 @@ public final class ActionRegistry {
     public static final String A_FORCE_ROTATE = "force_rotate";
     public static final String A_MACRO = "macro_play";
     public static final String A_MACRO_REC = "macro_record";
+    public static final String A_MACRO_PAGE = "macro_page";
+    public static final String A_MACRO_FAV = "macro_fav";
     public static final String A_TORCH = "torch";
     public static final String A_VOLUME = "volume";
     public static final String A_CLIPBOARD = "clipboard";
@@ -97,6 +99,8 @@ public final class ActionRegistry {
             new Action(A_FORCE_ROTATE, R.string.act_force_rotate, R.drawable.ic_recents, "recents", 0, false),
         new Action(A_MACRO, R.string.act_macro, R.drawable.ic_recents, "recents", 0, false),
         new Action(A_MACRO_REC, R.string.act_macro_record, R.drawable.ic_recents, "recents", 0, false),
+        new Action(A_MACRO_PAGE, R.string.act_macro_page, R.drawable.ic_recents, "recents", 0, false),
+        new Action(A_MACRO_FAV, R.string.act_macro_fav, R.drawable.ic_fav, "fav", 0, false),
             new Action(A_TORCH, R.string.act_torch, R.drawable.ic_torch, "torch", 0, false),
             new Action(A_VOLUME, R.string.act_volume, R.drawable.ic_volume, "volume", 0, false),
             new Action(A_CLIPBOARD, R.string.act_clipboard, R.drawable.ic_settings, "settings", 0, false)
@@ -309,6 +313,20 @@ public final class ActionRegistry {
                 case A_MACRO_REC:
                     startMacroRecordControl(ctx);
                     break;
+                case A_MACRO_PAGE:
+                    // v199：直达操作录制页（宏/组合列表页）；SINGLE_TOP 防重复点堆叠
+                    ctx.startActivity(new Intent(ctx, MacroActivity.class)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+                    break;
+                case A_MACRO_FAV:
+                    // v201：有 Service 走悬浮收藏夹浮层；否则开收藏夹页面
+                    if (ctx instanceof FloatBallService) {
+                        ((FloatBallService) ctx).showFavoritesDialog();
+                    } else {
+                        ctx.startActivity(new Intent(ctx, MacroFavoritesActivity.class)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    }
+                    break;
                 case A_TORCH:
                     toggleTorch(ctx);
                     break;
@@ -488,10 +506,13 @@ public final class ActionRegistry {
 
     @SuppressLint("MissingPermission")
     private static void toggleTorch(Context ctx) {
-        try {
-            if (torchManager == null) torchManager = (CameraManager) ctx.getSystemService(Context.CAMERA_SERVICE);
-            if (torchManager == null) return;
-            if (torchCameraId == null) {
+        // v216 修「显示成功实则没亮」：方向改读设备真实状态（API 28+ getTorchState），
+        // 不再依赖本地缓存 torchOn——缓存会跟实际脱节（上轮开过没关/手动关掉），反着拨就空成功。
+        // 失败一律抛异常：宏日志记 ✗ 带原因，球菜单走 run() 的兜底 toast。
+        if (torchManager == null) torchManager = (CameraManager) ctx.getSystemService(Context.CAMERA_SERVICE);
+        if (torchManager == null) throw new RuntimeException("相机服务不可用");
+        if (torchCameraId == null) {
+            try {
                 String[] ids = torchManager.getCameraIdList();
                 for (String id : ids) {
                     CameraCharacteristics c = torchManager.getCameraCharacteristics(id);
@@ -504,17 +525,38 @@ public final class ActionRegistry {
                         }
                     }
                 }
+            } catch (CameraAccessException e) {
+                throw new RuntimeException("获取相机列表失败：" + e.getMessage());
             }
-            if (torchCameraId == null) {
-                Toast.makeText(ctx, R.string.torch_unavailable, Toast.LENGTH_SHORT).show();
-                return;
-            }
-            boolean on = !torchOn;
-            torchManager.setTorchMode(torchCameraId, on);
-            torchOn = on;
-        } catch (CameraAccessException | SecurityException e) {
-            Toast.makeText(ctx, R.string.torch_unavailable, Toast.LENGTH_SHORT).show();
         }
+        if (torchCameraId == null) throw new RuntimeException("没有带闪光灯的摄像头");
+        // 常驻 TorchCallback 把缓存跟设备真实状态同步（含外部改动），方向才可靠
+        ensureTorchStateSync();
+        boolean on = !torchOn;
+        try {
+            torchManager.setTorchMode(torchCameraId, on);
+        } catch (CameraAccessException | SecurityException | IllegalArgumentException e) {
+            throw new RuntimeException("setTorchMode 失败：" + e.getMessage());
+        }
+        torchOn = on; // 乐观置位；设备真实回调随后校正
+    }
+
+    /** v216：手电筒状态常驻回调（独立 HandlerThread，不占主线程），设备一变缓存跟一变。 */
+    private static boolean torchCbRegistered = false;
+
+    @SuppressLint("MissingPermission")
+    private static void ensureTorchStateSync() {
+        if (torchCbRegistered || torchManager == null || torchCameraId == null) return;
+        torchCbRegistered = true;
+        android.os.HandlerThread ht = new android.os.HandlerThread("torch-state");
+        ht.start();
+        try {
+            torchManager.registerTorchCallback(new CameraManager.TorchCallback() {
+                @Override public void onTorchModeChanged(String cameraId, boolean enabled) {
+                    if (cameraId != null && cameraId.equals(torchCameraId)) torchOn = enabled;
+                }
+            }, new android.os.Handler(ht.getLooper()));
+        } catch (Throwable ignored) {}
     }
 
     private static boolean torchOn = false;

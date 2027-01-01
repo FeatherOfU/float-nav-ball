@@ -13,6 +13,10 @@ android {
         versionCode 24
         versionName "1.9.0"
         manifestPlaceholders = [appLabel: "@string/app_name"]
+        // v215：ML Kit OCR 原生引擎四 ABI 都带 .so（x86 系占 22MB）；机群全 ARM，裁掉 x86/x86_64
+        ndk {
+            abiFilters 'arm64-v8a', 'armeabi-v7a'
+        }
     }
 
     viewBinding {
@@ -30,7 +34,7 @@ android {
 
     buildTypes {
         debug {
-            // debug 包名加 .debug 后缀、versionName 加 -debug 后缀，与正式版共存
+            // debug 鍖呭悕鍔?.debug 鍚庣紑銆乿ersionName 鍔?-debug 鍚庣紑锛屼笌姝ｅ紡鐗堝叡瀛?
             applicationIdSuffix ".debug"
             versionNameSuffix "-debug"
         }
@@ -60,7 +64,9 @@ dependencies {
     implementation 'com.google.android.material:material:1.13.0'
     implementation 'androidx.constraintlayout:constraintlayout:2.1.0'
     implementation 'androidx.cardview:cardview:1.0.0'
-    // Shizuku：无感录屏（shell screenrecord），离线缓存已有 13.1.5
+    // Shizuku锛氭棤鎰熷綍灞忥紙shell screenrecord锛夛紝绂荤嚎缂撳瓨宸叉湁 13.1.5
     implementation 'dev.rikka.shizuku:api:13.1.5'
     implementation 'dev.rikka.shizuku:provider:13.1.5'
+    // v215 文字条件：ML Kit 端侧中文识别（内置模型，无 GMS 离线可用）
+    implementation 'com.google.mlkit:text-recognition-chinese:16.0.0'
 }

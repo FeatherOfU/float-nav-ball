@@ -64,6 +64,13 @@ public final class MacroPlayer {
     private static int logPass;
     private static boolean logSaved;
 
+    // ---------------- v184 跳转步骤 ----------------
+    /** 本次回放的根步骤数组 + 根续线回调；跳转目标全树搜索，续线从这里收口。 */
+    private static JSONArray playRootArr;
+    private static Runnable playRootOnDone;
+    private static int jumpCount;
+    private static final int MAX_JUMP = 500;
+
     private MacroPlayer() {}
 
     public static boolean isPlaying() { return playing; }
@@ -100,6 +107,7 @@ public final class MacroPlayer {
             sw = pt.x; sh = pt.y;
         } catch (Throwable ignored) {}
         playing = true;
+        jumpCount = 0; // v184：跳转计数每次回放重置
         // #47 重置本次运行日志
         LOG.clear();
         logStartAt = SystemClock.uptimeMillis();
@@ -263,12 +271,15 @@ public final class MacroPlayer {
     private static void playPass() {
         if (!playing) return;
         if (group == null) {
-            playMacroOnce(macro, ok -> passDone());
+            playMacroOnce(macro, (ok, why) -> passDone());
         } else {
             logPass++;
             logMark(appCtx.getString(R.string.macro_log_round, logPass));
             java.util.HashSet<String> stack = new java.util.HashSet<>();
             stack.add(group.optString("id"));
+            MacroFormat.ensureSids(groupSteps); // v184：补隐藏稳定 ID
+            playRootArr = groupSteps;
+            playRootOnDone = MacroPlayer::passDone;
             runSteps(groupSteps, 0, stack, MacroPlayer::passDone);
         }
     }
@@ -359,15 +370,17 @@ public final class MacroPlayer {
             }, depth + 1, childPrefix, fRootIdx, fRootTotal);
         } else if ("action".equals(type)) {
             boolean ok = true;
+            String err = null;
             try {
                 ActionRegistry.run(appCtx, st.optString("binding", ""),
                         ga -> { if (svc != null) svc.performNav(ga); });
-            } catch (Throwable t) { ok = false; }
+            } catch (Throwable t) { ok = false; err = brief(t); }
             if (ok) {
                 logEnd(ent, "ok", null);
                 next.run();
             } else {
-                stepFailed(ent, appCtx.getString(R.string.macro_log_action_fail), next);
+                stepFailed(ent, err == null ? appCtx.getString(R.string.macro_log_action_fail)
+                        : appCtx.getString(R.string.macro_log_action_fail_detail, err), next);
             }
         } else if ("group".equals(type)) {
             String gid = st.optString("group", "");
@@ -391,7 +404,81 @@ public final class MacroPlayer {
             }, depth + 1, childPrefix, fRootIdx, fRootTotal);
         } else if ("cond".equals(type)) {
             // #44：条件分支，只走满足线或不满足线，跑完自然汇合继续主线
-            boolean ok = evalCondition(st.optJSONObject("cond"));
+            final JSONObject cond = st.optJSONObject("cond");
+            if (cond != null && "image".equals(cond.optString("kind", ""))) {
+                // v175：图像模板匹配慢（截图+匹配），子线程跑，完成回主线程续线
+                new Thread(() -> {
+                    int sim = -1;
+                    try {
+                        sim = TemplateMatcher.matchScreen(cond);
+                    } catch (Throwable ignored) {
+                        sim = -1;
+                    }
+                    final int simF = sim;
+                    final int thrF = cond.optInt("thr", 80);
+                    final boolean okF = simF >= 0 && simF >= thrF;
+                    H.post(() -> {
+                        JSONArray branch = st.optJSONArray(okF ? "then" : "else");
+                        if (ent != null) {
+                            // v188：日志带原因——截屏不可用 / 相似度多少，不再只看到「不满足」
+                            String reason = simF == -1
+                                    ? appCtx.getString(R.string.macro_log_img_noscreen)
+                                    : simF == -2
+                                    ? appCtx.getString(R.string.macro_log_img_matcherr)
+                                    : appCtx.getString(R.string.macro_log_img_sim, simF, thrF);
+                            ent.note = reason + " · " + appCtx.getString(R.string.macro_log_cond_branch,
+                                    appCtx.getString(okF ? R.string.macro_group_then : R.string.macro_group_else),
+                                    branch == null ? 0 : branch.length());
+                        }
+                        runSteps(branch, 0, stack, () -> {
+                            logEnd(ent, "ok", null);
+                            next.run();
+                        }, depth + 1, childPrefix, fRootIdx, fRootTotal);
+                    });
+                }).start();
+                return;
+            }
+            if (cond != null && "text".equals(cond.optString("kind", ""))) {
+                // v215：文字条件——截图+ML Kit 识别慢，子线程跑，完成回主线程续线
+                new Thread(() -> {
+                    String txt = null;
+                    int state = 0;
+                    try {
+                        txt = TextMatcher.recognizeScreen(cond);
+                        if (txt == null) state = -1; // 截图通道不可用
+                    } catch (Throwable t) {
+                        state = -2; // 识别异常
+                    }
+                    final int stF = state;
+                    final String txtF = txt;
+                    final boolean okF = stF == 0
+                            && normText(txtF).contains(normText(cond.optString("text", "")));
+                    H.post(() -> {
+                        JSONArray branch = st.optJSONArray(okF ? "then" : "else");
+                        if (ent != null) {
+                            String reason;
+                            if (stF == -1) {
+                                reason = appCtx.getString(R.string.macro_log_img_noscreen);
+                            } else if (stF == -2) {
+                                reason = appCtx.getString(R.string.macro_log_text_err);
+                            } else {
+                                reason = appCtx.getString(
+                                        okF ? R.string.macro_log_text_hit : R.string.macro_log_text_miss,
+                                        briefText(txtF));
+                            }
+                            ent.note = reason + " · " + appCtx.getString(R.string.macro_log_cond_branch,
+                                    appCtx.getString(okF ? R.string.macro_group_then : R.string.macro_group_else),
+                                    branch == null ? 0 : branch.length());
+                        }
+                        runSteps(branch, 0, stack, () -> {
+                            logEnd(ent, "ok", null);
+                            next.run();
+                        }, depth + 1, childPrefix, fRootIdx, fRootTotal);
+                    });
+                }).start();
+                return;
+            }
+            boolean ok = evalCondition(cond);
             JSONArray branch = st.optJSONArray(ok ? "then" : "else");
             if (ent != null) {
                 ent.note = appCtx.getString(R.string.macro_log_cond_branch,
@@ -402,6 +489,35 @@ public final class MacroPlayer {
                 logEnd(ent, "ok", null);
                 next.run();
             }, depth + 1, childPrefix, fRootIdx, fRootTotal);
+        } else if ("jump".equals(type)) {
+            // v184：跳转步骤——等 wait 毫秒后跳到全树指定步骤（可跨层）；
+            // 跳转即放弃当前续线，新链从目标步续跑，根续线收口。
+            jumpCount++;
+            if (jumpCount > MAX_JUMP) {
+                logEnd(ent, "skip", appCtx.getString(R.string.macro_log_jump_overflow));
+                stop(appCtx);
+                return;
+            }
+            Object[] found = findPath(playRootArr, st.optString("target", ""));
+            if (found == null) {
+                logEnd(ent, "skip", appCtx.getString(R.string.macro_log_jump_missing));
+                next.run();
+                return;
+            }
+            logEnd(ent, "ok", null);
+            final JSONArray target = (JSONArray) found[0];
+            // v187：跳转到目标步骤「本身」重跑（之前误写成 +1 跳下一根，目标在根末尾时直接出界结束）
+            final int ti = (Integer) found[1];
+            // v185：跳转的等待复用步骤间隔 chip（跳转步「步后间隔」无意义，当「跳前等待」用，UI 零新增）
+            final int wait = Math.max(0, st.optInt("gap", 300));
+            if (wait > 0) {
+                H.postDelayed(() -> {
+                    if (!playing) return;
+                    runSteps(target, ti, stack, playRootOnDone, 0, "", 1, target.length());
+                }, wait);
+            } else {
+                runSteps(target, ti, stack, playRootOnDone, 0, "", 1, target.length());
+            }
         } else {
             JSONObject m = MacroStore.get(appCtx, st.optString("macro", ""));
             if (m == null) {
@@ -409,13 +525,14 @@ public final class MacroPlayer {
                 next.run();
                 return;
             }
-            playMacroOnce(m, ok -> {
+            playMacroOnce(m, (ok, why) -> {
                 if (!playing) return;
                 if (ok) {
                     logEnd(ent, "ok", null);
                     next.run();
                 } else {
-                    stepFailed(ent, appCtx.getString(R.string.macro_log_macro_fail), next);
+                    stepFailed(ent, why == null ? appCtx.getString(R.string.macro_log_macro_fail)
+                            : appCtx.getString(R.string.macro_log_macro_fail_detail, why), next);
                 }
             });
         }
@@ -462,6 +579,25 @@ public final class MacroPlayer {
         } else {
             next.run();
         }
+    }
+
+    /** 日志用异常摘要：toString 截断，防日志过长。 */
+    /** 识别文本去空白（判定包含时双方都去，免得识别断行/空格误判）。 */
+    private static String normText(String s) {
+        return s == null ? "" : s.replaceAll("\\s+", "");
+    }
+
+    /** 日志里识别文本截断，别刷屏。 */
+    private static String briefText(String s) {
+        if (s == null) return "";
+        String n = s.replaceAll("\\s+", " ").trim();
+        return n.length() > 40 ? n.substring(0, 40) + "…" : n;
+    }
+
+    private static String brief(Throwable t) {
+        String s = String.valueOf(t);
+        if (s.length() > 90) s = s.substring(0, 90) + "…";
+        return s;
     }
 
     private static void saveRunLog() {
@@ -656,26 +792,41 @@ public final class MacroPlayer {
         try { return Math.max(0, Long.parseLong(raw.trim())); } catch (Throwable ignored) { return 0; }
     }
 
-    /** 单条宏放完的回调：ok = 正常派发并完成（false = 派发失败 / 构建失败）。 */
-    private interface PlayDone { void done(boolean ok); }
+    /** 单条宏放完的回调：ok = 正常派发并完成；why = 失败原因摘要（日志用，可空）。 */
+    private interface PlayDone { void done(boolean ok, String why); }
 
     /** 放一条宏（单次，不分循环）；放完调 onDone。 */
+    /** v184：全树按隐藏 ID 找步骤，返回 {所在数组, 下标}。 */
+    private static Object[] findPath(JSONArray arr, String sid) {
+        if (arr == null || sid == null || sid.isEmpty()) return null;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject st = arr.optJSONObject(i);
+            if (st == null) continue;
+            if (sid.equals(st.optString("sid", ""))) return new Object[]{arr, i};
+            for (String k : new String[]{"steps", "then", "else"}) {
+                Object[] r = findPath(st.optJSONArray(k), sid);
+                if (r != null) return r;
+            }
+        }
+        return null;
+    }
+
     private static void playMacroOnce(final JSONObject m, final PlayDone onDone) {
         if (!playing) return;
         try {
             final List<Chunk> chunks = buildChunks(m);
-            if (chunks.isEmpty()) { if (onDone != null) onDone.done(true); return; }
+            if (chunks.isEmpty()) { if (onDone != null) onDone.done(true, null); return; }
             // 回放时触点圆点：以这一轮开始时刻为 t0，按宏的时间轴插值当前位置
             if (svc != null) svc.setMacroTouchMacro(m, SystemClock.uptimeMillis());
             dispatchChunk(chunks, 0, onDone);
         } catch (Throwable t) {
-            if (onDone != null) onDone.done(false);
+            if (onDone != null) onDone.done(false, brief(t));
         }
     }
 
     private static void dispatchChunk(final List<Chunk> chunks, final int idx, final PlayDone onDone) {
         if (!playing) return;
-        if (idx >= chunks.size()) { if (onDone != null) onDone.done(true); return; }
+        if (idx >= chunks.size()) { if (onDone != null) onDone.done(true, null); return; }
         final Chunk c = chunks.get(idx);
         boolean ok = svc.dispatchGesture(c.gd, new AccessibilityService.GestureResultCallback() {
             @Override public void onCompleted(GestureDescription g) { nextChunk(chunks, idx, onDone); }
@@ -687,7 +838,9 @@ public final class MacroPlayer {
                 }
             }
         }, H);
-        if (!ok) { if (onDone != null) onDone.done(false); }
+        if (!ok) {
+            if (onDone != null) onDone.done(false, appCtx.getString(R.string.macro_log_gesture_rejected));
+        }
     }
 
     private static void nextChunk(final List<Chunk> chunks, final int idx, final PlayDone onDone) {
@@ -698,7 +851,7 @@ public final class MacroPlayer {
             H.postDelayed(() -> dispatchChunk(chunks, idx + 1, onDone), gap);
         } else {
             if (svc != null) svc.clearMacroTouch();
-            if (onDone != null) onDone.done(true);
+            if (onDone != null) onDone.done(true, null);
         }
     }
 

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <declare-styleable name="SoftShadowFrameLayout">
+        <!-- 圆形光晕模式：阴影跟随子 View 的圆形（圆形按钮用），容器自动留光晕边距 -->
+        <attr name="shadowCircular" format="boolean" />
+        <!-- 圆形模式阴影不透明度（0-255）：深色按钮边对比低需要更浓，白色按钮用默认淡档 -->
+        <attr name="shadowAlpha" format="integer" />
+    </declare-styleable>
+</resources>
