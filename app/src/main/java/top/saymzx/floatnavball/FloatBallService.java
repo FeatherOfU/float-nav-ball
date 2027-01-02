@@ -1059,8 +1059,15 @@ public class FloatBallService extends Service
         }
 
         if (animateIn) {
+            // v305：淡入改 ValueAnimator 驱动——ViewPropertyAnimator 在本机新挂视图上
+            // 实测不跑帧（alpha 恒 0 = 隐形球元凶），框架 animator 不依赖视图 attach 时序
             ballView.setAlpha(0f);
-            ballView.animate().alpha(normalAlpha).setDuration(200).start();
+            final NavBallView fv = ballView;
+            final float ftarget = normalAlpha;
+            final ValueAnimator fa = ValueAnimator.ofFloat(0f, ftarget);
+            fa.setDuration(200);
+            fa.addUpdateListener(a -> fv.setAlpha((Float) a.getAnimatedValue()));
+            fa.start();
         } else {
             ballView.setAlpha(normalAlpha);
         }
@@ -3555,9 +3562,14 @@ public class FloatBallService extends Service
                 try {
                     windowManager.addView(ballView, ballParams);
                     ballAttached = true;
-                    ballView.animate().cancel();
+                    // v306：与 showBall 淡入同因——同 turn 起 ViewPropertyAnimator 不跑帧，改 ValueAnimator
                     ballView.setAlpha(0f);
-                    ballView.animate().alpha(normalAlpha).setDuration(200).start();
+                    final NavBallView rv = ballView;
+                    final float rtarget = normalAlpha;
+                    ValueAnimator ra = ValueAnimator.ofFloat(0f, rtarget);
+                    ra.setDuration(200);
+                    ra.addUpdateListener(a -> rv.setAlpha((Float) a.getAnimatedValue()));
+                    ra.start();
                 } catch (Exception e) {
                     showBall(false);
                 }

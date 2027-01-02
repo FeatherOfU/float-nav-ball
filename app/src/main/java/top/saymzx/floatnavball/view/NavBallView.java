@@ -62,6 +62,8 @@ public class NavBallView extends View {
     public NavBallView(Context context) { super(context); init(); }
     public NavBallView(Context context, AttributeSet attrs) { super(context, attrs); init(); }
 
+
+
     private void init() {
         fillPaint.setStyle(Paint.Style.FILL);
         iconPaint.setStyle(Paint.Style.FILL);
