@@ -2,6 +2,9 @@
 <resources>
     <!-- 主题色：低饱和石板灰，不抢眼 -->
     <color name="primary">#56606E</color>
+    <!-- 底部主按钮（添加步骤）深浅色各自配色 -->
+    <color name="fab_slate">#56606E</color>
+    <color name="fab_text">#FFFFFF</color>
     <color name="primary_dark">#454D59</color>
     <color name="on_primary">#FFFFFF</color>
     <!-- DayNight 主题容器色：写进资源，夜间目录可覆盖 -->

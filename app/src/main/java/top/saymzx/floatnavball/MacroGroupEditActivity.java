@@ -42,6 +42,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
     private static final int C_JUMP = 0xFF4F5BC4;
     private static final int C_NOTIFY = 0xFF00897B;
     private static final int C_SWITCH = 0xFF607D8B;
+    private static final int C_COUNTDOWN = 0xFF5C6BC0; // 倒计时步：靛蓝
     private static final int REQ_IMAGE_CAPTURE = 320;
     /** v175：裁切页回传时正在编辑的条件步骤。 */
     private JSONObject pendingCondStep;
@@ -51,6 +52,11 @@ public class MacroGroupEditActivity extends AppCompatActivity {
     private LinearLayout stepsBox;
     private final List<JSONObject> steps = new ArrayList<>();
     private String groupId;
+    // 长按多选：限同层（selList 锁定进入选择时那层列表）
+    private boolean selecting = false;
+    private List<JSONObject> selList = null;
+    private Runnable selPersist = null;
+    private final List<JSONObject> selSteps = new ArrayList<>();
     private int repeat = 1;
     private long interval = 300;
     // #47 步骤失败时：skip = 跳过继续（默认，等价于旧版行为）/ abort = 中止整次回放
@@ -109,6 +115,12 @@ public class MacroGroupEditActivity extends AppCompatActivity {
     protected void onDestroy() {
         try { unregisterReceiver(templateCaptured); } catch (Throwable ignored) {}
         super.onDestroy();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (selecting) { exitSelecting(); return; }
+        super.onBackPressed();
     }
 
     @Override
@@ -180,6 +192,160 @@ public class MacroGroupEditActivity extends AppCompatActivity {
         return v;
     }
 
+    /** 容器步骤折叠开关：▾ 展开 / ▸ 收起；状态写进 st 的 fold 字段，随组合持久化。 */
+    private View foldToggle(final JSONObject st, final Runnable persist) {
+        final boolean folded = st.optBoolean("fold", false);
+        TextView t = smallText(folded ? "▸" : "▾", Night.ter(this), 13f, v -> {
+            putSafe(st, "fold", !folded);
+            if (persist != null) persist.run();
+            render();
+        });
+        t.setPadding(dp(2), dp(4), dp(6), dp(4));
+        t.setGravity(Gravity.CENTER);
+        // 定宽：无子步骤卡片靠同宽占位对齐徽章列；收窄让箭头贴徽章近一点
+        t.setLayoutParams(new LinearLayout.LayoutParams(dp(18),
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+        return t;
+    }
+
+    /** 折叠开关同宽透明占位：让没有子步骤的步骤徽章和有子步骤的对齐成一列。 */
+    private View foldSpacer() {
+        View v = new View(this);
+        v.setLayoutParams(new LinearLayout.LayoutParams(dp(18), 1));
+        return v;
+    }
+
+    /** 收起态灰 chip：告诉容器里藏了几个子步骤。 */
+    private TextView foldChip(int n) {
+        return chip(getString(R.string.macro_group_fold_count, n), null);
+    }
+
+    /** 容器步骤 inline 嵌套上限：超过这层深度子步骤不再 inline 铺，改钻取管理行（防深层嵌套挤爆宽度）。 */
+    private static final int MAX_INLINE_DEPTH = 2;
+
+    /** 嵌套路径面包屑节点名：自定义名优先，否则类型默认标题。 */
+    private String trailName(final JSONObject st) {
+        String cn = customName(st);
+        if (!cn.isEmpty()) return cn;
+        String type = st.optString("type", "macro");
+        if ("repeat".equals(type)) return getString(R.string.macro_group_repeat_title);
+        if ("switch".equals(type)) return getString(R.string.macro_group_switch_title);
+        if ("wait".equals(type)) return getString(R.string.macro_group_wait_title);
+        if ("cond".equals(type)) return getString(R.string.macro_group_cond_title);
+        return stepName(st);
+    }
+
+    private String trailChild(final JSONObject st, final String trail) {
+        String n = trailName(st);
+        return trail.isEmpty() ? n : trail + " › " + n;
+    }
+
+    /** 嵌套超 inline 上限时不 inline 铺子步骤：显一行管理入口，点开钻取弹窗。 */
+    private View drillRow(final JSONObject st, final String trail, final Runnable persist) {
+        String type = st.optString("type", "macro");
+        boolean isCond = "cond".equals(type) || "wait".equals(type);
+        int n = isCond ? subList(st, "then").size() + subList(st, "else").size()
+                : subList(st, "steps").size();
+        TextView t = smallText(getString(R.string.macro_group_child_manage, n), Night.sub(this), 12f,
+                v -> openChildrenDialog(st, persist, trail));
+        t.setPadding(dp(10), dp(8), dp(10), dp(6));
+        return t;
+    }
+
+    /** 钻取子步骤弹窗：这一层子步骤全宽编辑；弹窗内嵌套深度从 0 重算，超限再钻取。 */
+    private void openChildrenDialog(final JSONObject st, final Runnable persist, final String trail) {
+        final String type = st.optString("type", "macro");
+        final boolean isCond = "cond".equals(type) || "wait".equals(type);
+        final String title = trail.isEmpty() ? getString(R.string.macro_group_child_manage_title) : trail;
+        final LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        // 左右留边距：最外卡片描边和弹窗圆角窗边缘分开，不贴边
+        content.setPadding(dp(10), dp(6), dp(10), dp(10));
+        final Runnable[] rebuildRef = new Runnable[1];
+        rebuildRef[0] = () -> {
+            content.removeAllViews();
+            final String childTrail = trailChild(st, trail);
+            if (isCond) {
+                String line = activeBranch.get(st);
+                if (!"then".equals(line) && !"else".equals(line)) line = "then";
+                if ("wait".equals(type)) line = "else"; // 等待步只有子线
+                final String lineF = line;
+                LinearLayout tabs = new LinearLayout(this);
+                tabs.setOrientation(LinearLayout.HORIZONTAL);
+                tabs.setBackground(roundBg(Night.press(this), 12, 0));
+                tabs.setPadding(dp(4), dp(4), dp(4), dp(4));
+                LinearLayout.LayoutParams tabLp = new LinearLayout.LayoutParams(0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                final TextView thenTab = "wait".equals(type) ? null
+                        : branchTab(getString(R.string.macro_group_then),
+                                subList(st, "then").size(), "then".equals(lineF),
+                                C_YES, 0xFFE7F5EC, 0xFF1F3527);
+                final TextView elseTab = branchTab("wait".equals(type)
+                                ? getString(R.string.macro_group_wait_else)
+                                : getString(R.string.macro_group_else),
+                        subList(st, "else").size(), "else".equals(lineF),
+                        0xFFC8473B, 0xFFFAE7E4, 0xFF3A2320);
+                if (thenTab != null) {
+                    thenTab.setLayoutParams(tabLp);
+                    thenTab.setOnClickListener(v -> switchBranch(st, "then", rebuildRef, persist));
+                }
+                elseTab.setLayoutParams(tabLp);
+                elseTab.setOnClickListener(v -> switchBranch(st, "else", rebuildRef, persist));
+                if (thenTab != null) tabs.addView(thenTab);
+                tabs.addView(elseTab);
+                content.addView(tabs, new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+                final List<JSONObject> shown = subList(st, lineF);
+                final Runnable save = () -> saveSub(st, lineF, shown);
+                final Runnable sync = () -> {
+                    save.run();
+                    rebuildRef[0].run();
+                    if (persist != null) persist.run();
+                    render();
+                };
+                renderList(shown, content, 0, 0, childTrail, sync);
+                if (shown.isEmpty()) {
+                    content.addView(smallText(getString(R.string.macro_group_empty), Night.ter(this), 12f, null));
+                }
+                TextView add = smallText(getString(R.string.macro_group_add_child), Night.sub(this), 12f,
+                        v -> showAddStepSheet(shown, -1, sync));
+                add.setPadding(dp(8), dp(6), dp(8), dp(4));
+                content.addView(add);
+            } else {
+                final List<JSONObject> children = subList(st, "steps");
+                final Runnable save = () -> saveSub(st, "steps", children);
+                final Runnable sync = () -> {
+                    save.run();
+                    rebuildRef[0].run();
+                    if (persist != null) persist.run();
+                    render();
+                };
+                renderList(children, content, 0, 0, childTrail, sync);
+                if (children.isEmpty()) {
+                    content.addView(smallText(getString(R.string.macro_group_empty), Night.ter(this), 12f, null));
+                }
+                TextView add = smallText(getString(R.string.macro_group_add_child), Night.sub(this), 12f,
+                        v -> showAddStepSheet(children, -1, sync));
+                add.setPadding(dp(8), dp(6), dp(8), dp(4));
+                content.addView(add);
+            }
+        };
+        rebuildRef[0].run();
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.addView(content);
+        AlertDialog dlg = new AlertDialog.Builder(this).setTitle(title).setView(sv).show();
+        WorkbenchPresetEditDialog.roundWindow(dlg); // 圆角窗，跟工作台弹窗同档
+    }
+
+    /** 钻取弹窗内切换激活分支：写 activeBranch 并重建弹窗与编辑页。 */
+    private void switchBranch(final JSONObject st, final String line,
+                              final Runnable[] rebuildRef, final Runnable persist) {
+        activeBranch.put(st, line);
+        rebuildRef[0].run();
+        if (persist != null) persist.run();
+        render();
+    }
+
     private TextView smallText(String text, int color, float size, View.OnClickListener click) {
         TextView v = new TextView(this);
         v.setText(text);
@@ -194,7 +360,8 @@ public class MacroGroupEditActivity extends AppCompatActivity {
         View v = new View(this);
         v.setBackgroundColor(Night.on(this) ? 0xFF3A414A : 0xFFD9DDE3);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(2), dp(12));
-        lp.leftMargin = dp(26);
+        // 对齐徽章列中心：卡边 4 + 折叠占位 18 + 徽章半宽 15 = 37，线宽 2 → margin 36
+        lp.leftMargin = dp(36);
         v.setLayoutParams(lp);
         return v;
     }
@@ -217,7 +384,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
     private LinearLayout card(int bg, int stroke, float radius) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(12), dp(11), dp(10), dp(11));
+        box.setPadding(dp(4), dp(11), dp(10), dp(11)); // 左内边距收一点：徽章列左移不挤
         box.setBackground(roundBg(bg, radius, stroke));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -331,6 +498,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
         if ("notify".equals(type)) return getString(R.string.macro_group_notify_title);
         if ("wait".equals(type)) return getString(R.string.macro_group_wait_title);
         if ("switch".equals(type)) return getString(R.string.macro_group_switch_title);
+        if ("countdown".equals(type)) return getString(R.string.macro_group_countdown_title);
         // v186：跳转目标选择器要用判断/选择器的名字（原来漏了，判断步显示成「宏已删除」）
         if ("cond".equals(type)) {
             return condDesc(st);
@@ -396,12 +564,13 @@ public class MacroGroupEditActivity extends AppCompatActivity {
 
     private void render() {
         stepsBox.removeAllViews();
-        renderList(steps, stepsBox, 0, () -> {});
+        renderList(steps, stepsBox, 0, 0, "", () -> {});
         if (steps.isEmpty()) {
             TextView tv = smallText(getString(R.string.macro_group_empty), Night.ter(this), 14f, null);
             tv.setPadding(dp(4), dp(10), dp(4), dp(10));
             stepsBox.addView(tv);
         }
+        updateSelBar();
     }
 
     /**
@@ -409,27 +578,63 @@ public class MacroGroupEditActivity extends AppCompatActivity {
      * persist：这一层列表是临时副本时，改完要把它写回所属步骤（否则改动会丢）。
      */
     private void renderList(final List<JSONObject> list, LinearLayout parent, final int indent,
-                            final Runnable persist) {
+                            final int depth, final String trail, final Runnable persist) {
         final List<View> views = new ArrayList<>();
         for (int i = 0; i < list.size(); i++) {
             final int idx = i;
             final JSONObject st = list.get(i);
             if (i > 0 && indent == 0) parent.addView(connector());
-            View v = renderBlock(st, list, idx, indent, parent, persist, views);
-            if (v != null) views.add(v);
+            View v = renderBlock(st, list, idx, indent, depth, trail, parent, persist, views);
+            if (v != null) {
+                views.add(v);
+                final View fv = v;
+                final List<JSONObject> fList = list;
+                // 长按进入/退出同层多选；选择模式下点卡片切换选中
+                fv.setOnLongClickListener(ev -> {
+                    if (selecting) {
+                        if (selList == fList) toggleSel(st);
+                        return true;
+                    }
+                    selecting = true;
+                    selList = fList;
+                    selPersist = persist;
+                    selSteps.clear();
+                    toggleSel(st);
+                    return true;
+                });
+                fv.setOnClickListener(ev -> {
+                    if (selecting && selList == fList) toggleSel(st);
+                });
+                if (selecting && selList == list && selSteps.contains(st)) {
+                    int s = dp(20);
+                    TextView chk = new TextView(this);
+                    chk.setText("✓");
+                    chk.setTextSize(11f);
+                    chk.setTextColor(0xFFFFFFFF);
+                    chk.setGravity(Gravity.CENTER);
+                    chk.setBackground(roundBg(C_SWITCH, 10, 0));
+                    android.widget.FrameLayout.LayoutParams clp =
+                            new android.widget.FrameLayout.LayoutParams(s, s, Gravity.TOP | Gravity.START);
+                    clp.topMargin = dp(6);
+                    clp.leftMargin = dp(6);
+                    chk.setLayoutParams(clp);
+                    ((android.view.ViewGroup) fv).addView(chk);
+                }
+            }
         }
     }
 
     private View renderBlock(final JSONObject st, final List<JSONObject> list, final int idx,
-                             final int indent, LinearLayout parent, final Runnable persist,
+                             final int indent, final int depth, final String trail,
+                             LinearLayout parent, final Runnable persist,
                              final List<View> views) {
         String type = st.optString("type", "macro");
         if ("repeat".equals(type)) {
-            return renderRepeat(st, list, idx, indent, parent, persist, views);
+            return renderRepeat(st, list, idx, indent, depth, trail, parent, persist, views);
         } else if ("switch".equals(type)) {
-            return renderSwitch(st, list, idx, indent, parent, persist, views);
+            return renderSwitch(st, list, idx, indent, depth, trail, parent, persist, views);
         } else if ("cond".equals(type) || "wait".equals(type)) {
-            return renderCond(st, list, idx, indent, parent, "wait".equals(type), persist, views);
+            return renderCond(st, list, idx, indent, depth, trail, parent, "wait".equals(type), persist, views);
         } else if ("choose".equals(type)) {
             return renderChoose(st, list, idx, indent, parent, persist, views);
         } else {
@@ -449,7 +654,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
         return iv;
     }
 
-    /** 拖动把手：按住它上下拖，松手后把这个步骤移动到新位置（同一层内）。 */
+    /** 拖动把手：按住它上下拖，松手后把这个步骤移动到新位置（同一层内）。拖到列表上下边缘时列表自动滚动。 */
     private View dragHandle(final List<JSONObject> list, final int idx, final List<View> views,
                             final View card, final Runnable persist) {
         android.widget.ImageView iv = new android.widget.ImageView(this);
@@ -459,17 +664,61 @@ public class MacroGroupEditActivity extends AppCompatActivity {
         iv.setLayoutParams(new LinearLayout.LayoutParams(dp(34), dp(34)));
         iv.setOnTouchListener(new View.OnTouchListener() {
             float downRawY;
+            float lastRawY;       // 最新手指 rawY（边缘自动滚动判断依据）
+            float lastDy;         // 手指相对按下点的位移
+            float scrollAcc;      // 拖拽开始以来列表累计滚动量（正=向下滚过）
+            android.widget.ScrollView scrollHost; // 滚动容器（按下时定位）
+            android.os.Handler scrollHandler;
+            Runnable autoScroll;
             int target;
-            int[] centers;      // 每个兄弟卡片原始的中心 Y（屏幕坐标）
+            int[] centers;      // 每个兄弟卡片原始的中心 Y（屏幕坐标，按下瞬间定格）
             float stepShift;    // 其他卡片让位时挪动的距离 = 被拖卡片高 + 间距
+
+            /** 落点计算 + 实时让位。列表滚动后坐标系平移：手指视觉中心 = 原始中心 + dy + 累计滚动量。 */
+            void recalcTarget() {
+                int myCenter = centers[idx] + (int) (lastDy + scrollAcc);
+                int t = 0;
+                for (int i = 0; i < centers.length; i++) {
+                    if (i == idx) continue;
+                    if (centers[i] < myCenter) t++;
+                }
+                int newTarget = Math.max(0, Math.min(t, list.size() - 1));
+                if (newTarget != target) {
+                    target = newTarget;
+                    // 实时让位：被拖卡片经过的地方，其他卡片挪开一格
+                    for (int i = 0; i < centers.length; i++) {
+                        if (i == idx) continue;
+                        float shift = 0;
+                        if (target > idx && i > idx && i <= target) shift = -stepShift;
+                        else if (target < idx && i >= target && i < idx) shift = stepShift;
+                        final float to = shift;
+                        views.get(i).animate().translationY(to).setDuration(110).start();
+                    }
+                }
+            }
+
+            void stopAutoScroll() {
+                if (scrollHandler != null && autoScroll != null) scrollHandler.removeCallbacks(autoScroll);
+                autoScroll = null;
+            }
 
             @Override
             public boolean onTouch(View v, android.view.MotionEvent e) {
                 switch (e.getActionMasked()) {
                     case android.view.MotionEvent.ACTION_DOWN: {
                         downRawY = e.getRawY();
+                        lastRawY = e.getRawY();
+                        lastDy = 0;
+                        scrollAcc = 0;
                         target = idx;
                         if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(true);
+                        // 定位滚动容器，拖拽期间做边缘自动滚动
+                        scrollHost = null;
+                        android.view.ViewParent p = card.getParent();
+                        while (p != null) {
+                            if (p instanceof android.widget.ScrollView) { scrollHost = (android.widget.ScrollView) p; break; }
+                            p = p.getParent();
+                        }
                         // 记下每个兄弟卡片的中心，用于实时判断落点
                         int n = Math.min(views.size(), list.size());
                         centers = new int[n];
@@ -485,35 +734,51 @@ public class MacroGroupEditActivity extends AppCompatActivity {
                         stepShift = card.getHeight() + spacing;
                         card.setAlpha(0.9f);
                         card.setElevation(dp(8));
+                        // 边缘自动滚动：每 16ms 查一次，手指进上下边缘 48dp 区就滚列表
+                        if (scrollHost != null) {
+                            scrollHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+                            autoScroll = new Runnable() {
+                                @Override public void run() {
+                                    if (!card.isAttachedToWindow() || scrollHost == null) { autoScroll = null; return; }
+                                    int edge = dp(48);
+                                    int[] loc = new int[2];
+                                    scrollHost.getLocationOnScreen(loc);
+                                    int top = loc[1], bottom = loc[1] + scrollHost.getHeight();
+                                    int step = 0;
+                                    if (lastRawY > 0 && lastRawY < top + edge) {
+                                        step = -Math.max(2, (int) ((top + edge - lastRawY) / 4));
+                                    } else if (lastRawY > bottom - edge) {
+                                        step = Math.max(2, (int) ((lastRawY - (bottom - edge)) / 4));
+                                    }
+                                    if (step != 0) {
+                                        int before = scrollHost.getScrollY();
+                                        scrollHost.scrollBy(0, step);
+                                        int moved = scrollHost.getScrollY() - before;
+                                        if (moved != 0) {
+                                            // 列表滚了：被拖卡片 translationY 补上滚动量保持跟手，落点按滚动后坐标系重算
+                                            scrollAcc += moved;
+                                            card.setTranslationY(lastDy + scrollAcc);
+                                            recalcTarget();
+                                        }
+                                    }
+                                    scrollHandler.postDelayed(this, 16);
+                                }
+                            };
+                            scrollHandler.postDelayed(autoScroll, 16);
+                        }
                         return true;
                     }
                     case android.view.MotionEvent.ACTION_MOVE: {
-                        float dy = e.getRawY() - downRawY;
-                        card.setTranslationY(dy);
-                        int myCenter = centers[idx] + (int) dy;
-                        int t = 0;
-                        for (int i = 0; i < centers.length; i++) {
-                            if (i == idx) continue;
-                            if (centers[i] < myCenter) t++;
-                        }
-                        int newTarget = Math.max(0, Math.min(t, list.size() - 1));
-                        if (newTarget != target) {
-                            target = newTarget;
-                            // 实时让位：被拖卡片经过的地方，其他卡片挪开一格
-                            for (int i = 0; i < centers.length; i++) {
-                                if (i == idx) continue;
-                                float shift = 0;
-                                if (target > idx && i > idx && i <= target) shift = -stepShift;
-                                else if (target < idx && i >= target && i < idx) shift = stepShift;
-                                final float to = shift;
-                                views.get(i).animate().translationY(to).setDuration(110).start();
-                            }
-                        }
+                        lastRawY = e.getRawY();
+                        lastDy = e.getRawY() - downRawY;
+                        card.setTranslationY(lastDy + scrollAcc);
+                        recalcTarget();
                         return true;
                     }
                     case android.view.MotionEvent.ACTION_UP:
                     case android.view.MotionEvent.ACTION_CANCEL: {
                         boolean up = e.getActionMasked() == android.view.MotionEvent.ACTION_UP;
+                        stopAutoScroll();
                         if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(false);
                         // 让位动画归零，然后按落点重排重绘
                         for (int i = 0; i < views.size(); i++) {
@@ -541,15 +806,168 @@ public class MacroGroupEditActivity extends AppCompatActivity {
         return iv;
     }
 
+    // ---------------- 长按多选（同层）：包入多步开关 / 复制 / 删除 ----------------
+
+    /** 标题点击守卫：选择模式下点标题=切换选中，否则=改名。 */
+    private View.OnClickListener titleClick(final JSONObject st, final Runnable persist) {
+        return v -> {
+            if (selecting) { toggleSel(st); return; }
+            openStepNameDialog(st, persist);
+        };
+    }
+
+    private void toggleSel(final JSONObject st) {
+        if (selList == null || !selList.contains(st)) return;
+        if (selSteps.contains(st)) selSteps.remove(st);
+        else selSteps.add(st);
+        if (selSteps.isEmpty()) { exitSelecting(); return; }
+        render();
+    }
+
+    private void exitSelecting() {
+        selecting = false;
+        selList = null;
+        selPersist = null;
+        selSteps.clear();
+        render();
+    }
+
+    private void updateSelBar() {
+        LinearLayout bar = findViewById(R.id.selBar);
+        View titleRow = findViewById(R.id.stepsTitleRow);
+        boolean on = selecting && selList != null && !selSteps.isEmpty();
+        if (titleRow != null) titleRow.setVisibility(on ? View.GONE : View.VISIBLE);
+        if (bar == null) return;
+        bar.setVisibility(on ? View.VISIBLE : View.GONE);
+        if (!on) return;
+        bar.removeAllViews();
+        TextView cnt = new TextView(this);
+        cnt.setText(getString(R.string.macro_selected_count, selSteps.size()));
+        cnt.setTextSize(14f);
+        cnt.setTextColor(Night.ink(this));
+        bar.addView(cnt, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        bar.addView(barBtn(getString(R.string.macro_group_sel_wrap), Night.slateText(this),
+                v -> wrapSelectedIntoSwitch()));
+        bar.addView(barBtn(getString(R.string.macro_group_sel_copy), Night.slateText(this), v -> copySelected()));
+        bar.addView(barBtn(getString(R.string.macro_group_sel_del), 0xFFC8473B,
+                v -> confirmDeleteSelected()));
+        bar.addView(barBtn(getString(R.string.macro_cancel), 0xFF676D77, v -> exitSelecting()));
+    }
+
+    private TextView barBtn(String text, int color, View.OnClickListener click) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextSize(14f);
+        tv.setTextColor(color);
+        tv.setPadding(dp(10), dp(8), dp(10), dp(8));
+        tv.setOnClickListener(click);
+        return tv;
+    }
+
+    /** 被选步骤按列表顺序收集。 */
+    private List<JSONObject> pickedInOrder() {
+        List<JSONObject> out = new ArrayList<>();
+        for (JSONObject st : selList) if (selSteps.contains(st)) out.add(st);
+        return out;
+    }
+
+    /** 包入多步开关：选中步骤按顺序收进新开关，替换原位置（插在第一个被选处）。 */
+    private void wrapSelectedIntoSwitch() {
+        if (selList == null) return;
+        List<JSONObject> picked = pickedInOrder();
+        if (picked.isEmpty()) return;
+        int firstIdx = selList.indexOf(picked.get(0));
+        int gap = selList.get(firstIdx).optInt("gap", 300);
+        JSONObject sw = new JSONObject();
+        putSafe(sw, "type", "switch");
+        putSafe(sw, "on", true);
+        putSafe(sw, "gap", gap);
+        JSONArray arr = new JSONArray();
+        for (JSONObject p : picked) arr.put(p);
+        putSafe(sw, "steps", arr);
+        List<Integer> idxs = new ArrayList<>();
+        for (int i = 0; i < selList.size(); i++) {
+            if (selSteps.contains(selList.get(i))) idxs.add(i);
+        }
+        for (int i = idxs.size() - 1; i >= 0; i--) selList.remove(idxs.get(i).intValue());
+        selList.add(Math.min(firstIdx, selList.size()), sw);
+        if (selPersist != null) selPersist.run();
+        exitSelecting();
+    }
+
+    /** 复制：选中步骤各复制一份，插在被选块后面。 */
+    private void copySelected() {
+        if (selList == null) return;
+        List<JSONObject> picked = pickedInOrder();
+        if (picked.isEmpty()) return;
+        int lastIdx = 0;
+        for (int i = 0; i < selList.size(); i++) {
+            if (selSteps.contains(selList.get(i))) lastIdx = i;
+        }
+        List<JSONObject> copies = new ArrayList<>();
+        for (JSONObject p : picked) {
+            try { copies.add(new JSONObject(p.toString())); } catch (Throwable ignored) {}
+        }
+        selList.addAll(Math.min(lastIdx + 1, selList.size()), copies);
+        if (selPersist != null) selPersist.run();
+        exitSelecting();
+    }
+
+    /** 解散确认框：确认后才把子步骤摊回父层。 */
+    private void confirmDissolveSwitch(final JSONObject st, final List<JSONObject> list, final int idx,
+                                       final Runnable persist) {
+        final int n = subList(st, "steps").size();
+        new AlertDialog.Builder(this)
+                .setTitle(getString(R.string.macro_group_switch_dissolve_confirm, n))
+                .setPositiveButton(R.string.macro_group_switch_dissolve,
+                        (d, w) -> dissolveSwitch(st, list, idx, persist))
+                .setNegativeButton(R.string.macro_cancel, null)
+                .show();
+    }
+
+    /** 解散多步开关：子步骤按顺序摊回父层、替换开关原位置；空开关解散=直接移除。 */
+    private void dissolveSwitch(final JSONObject st, final List<JSONObject> list, final int idx,
+                                final Runnable persist) {
+        if (list == null || idx < 0 || idx >= list.size()) return;
+        List<JSONObject> kids = subList(st, "steps");
+        list.remove(idx);
+        if (!kids.isEmpty()) list.addAll(idx, kids);
+        if (persist != null) persist.run();
+        render();
+    }
+
+    private void confirmDeleteSelected() {
+        if (selList == null) return;
+        final int n = selSteps.size();
+        new AlertDialog.Builder(this)
+                .setTitle(getString(R.string.macro_group_sel_del_confirm, n))
+                .setPositiveButton(R.string.macro_delete, (d, w) -> {
+                    for (int i = selList.size() - 1; i >= 0; i--) {
+                        if (selSteps.contains(selList.get(i))) selList.remove(i);
+                    }
+                    if (selPersist != null) selPersist.run();
+                    exitSelecting();
+                })
+                .setNegativeButton(R.string.macro_cancel, null)
+                .show();
+    }
+
     private void deleteStep(final JSONObject st, final List<JSONObject> list, final int idx,
                             final Runnable persist) {
-        try {
-            if (idx >= 0 && idx < list.size()) {
-                list.remove(idx);
-                if (persist != null) persist.run();
-                render();
-            }
-        } catch (Throwable ignored) {}
+        // 删除弹确认框（跟宏/组合列表页同款交互），确认后才移除
+        new AlertDialog.Builder(this)
+                .setTitle(getString(R.string.macro_confirm_delete, stepName(st)))
+                .setPositiveButton(R.string.macro_delete, (d, w) -> {
+                    try {
+                        if (idx >= 0 && idx < list.size()) {
+                            list.remove(idx);
+                            if (persist != null) persist.run();
+                            render();
+                        }
+                    } catch (Throwable ignored) {}
+                })
+                .setNegativeButton(R.string.macro_cancel, null)
+                .show();
     }
 
     private View renderSimple(final JSONObject st, final List<JSONObject> list, final int idx,
@@ -564,6 +982,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
+        top.addView(foldSpacer()); // 无折叠箭头：同宽占位对齐徽章列
         top.addView(badge(icon, color));
 
         LinearLayout body = new LinearLayout(this);
@@ -573,7 +992,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
         blp.leftMargin = dp(10);
         top.addView(body, blp);
         body.addView(smallText(stepName(st), Night.ink(this), 14f,
-                renameable(type) ? v -> openStepNameDialog(st, persist) : null));
+                renameable(type) ? titleClick(st, persist) : null));
         String sub = stepSub(st);
         if (!sub.isEmpty()) {
             boolean bad = "notify".equals(type) && st.optString("body", "").trim().isEmpty();
@@ -584,12 +1003,17 @@ public class MacroGroupEditActivity extends AppCompatActivity {
                     Night.ter(this), 11f, v -> openAppNotifSettings()));
         }
 
-        // 停止模式没有「间隔/等待」语义，不挂间隔 chip
-        if (!isRunCtl(type) || !"stop".equals(runCtlMode(st))) {
+        if ("countdown".equals(type)) {
+            top.addView(chip(secsStr(st), v -> openSecsDialog(st)));
+        } else if (!isRunCtl(type) || !"stop".equals(runCtlMode(st))) {
+            // 停止模式没有「间隔/等待」语义，不挂间隔 chip
             top.addView(chip(gapText(st), v -> openGapDialog(st)));
         }
         final View boxRef = wrap;
-        top.addView(iconBtn("edit", Night.sub(this), v -> editStep(st, list, idx, persist)));
+        // 倒计时步没有宏/参数语义：不挂编辑铅笔
+        if (!"countdown".equals(type)) {
+            top.addView(iconBtn("edit", Night.sub(this), v -> editStep(st, list, idx, persist)));
+        }
         top.addView(iconBtn("delete", 0xFFC8473B, v -> deleteStep(st, list, idx, persist)));
         top.addView(dragHandle(list, idx, views, boxRef, persist));
         box.addView(top);
@@ -599,28 +1023,32 @@ public class MacroGroupEditActivity extends AppCompatActivity {
 
     /** v251：开关步卡片——头部名称+删除/拖拽，名称下一行开关闭胶囊+间隔 chip，子步骤列表关时灰显。 */
     private View renderSwitch(final JSONObject st, final List<JSONObject> list, final int idx,
-                              final int indent, LinearLayout parent, final Runnable persist,
+                              final int indent, final int depth, final String trail,
+                              LinearLayout parent, final Runnable persist,
                               final List<View> views) {
         LinearLayout box = card(Night.card(this), Night.line(this), 18);
+        if (depth > 0) box.setPadding(dp(4), dp(8), dp(4), dp(8)); // 嵌套层压缩内边距，把宽度让给内容
         SoftShadowFrameLayout wrap = shadowWrap(box);
         if (indent > 0) ((LinearLayout.LayoutParams) wrap.getLayoutParams()).leftMargin = dp(indent);
 
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(foldToggle(st, persist));
         head.addView(badge("⏻", C_SWITCH));
         final boolean on = st.optBoolean("on", true);
         LinearLayout nbox = new LinearLayout(this);
         nbox.setOrientation(LinearLayout.VERTICAL);
         nbox.addView(smallText(customName(st).isEmpty()
                 ? getString(R.string.macro_group_switch_title) : customName(st),
-                on ? Night.ink(this) : Night.ter(this), 14f, v -> openStepNameDialog(st, persist)));
+                on ? Night.ink(this) : Night.ter(this), 14f, titleClick(st, persist)));
         if (!customSub(st).isEmpty()) {
             nbox.addView(smallText(customSub(st), Night.ter(this), 11f, null));
         }
         nbox.setPadding(dp(10), 0, dp(6), 0);
         head.addView(nbox, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        if (st.optBoolean("fold", false)) head.addView(foldChip(subList(st, "steps").size()));
         final View boxRef = wrap;
         head.addView(iconBtn("delete", 0xFFC8473B, v -> deleteStep(st, list, idx, persist)));
         head.addView(dragHandle(list, idx, views, boxRef, persist));
@@ -629,47 +1057,66 @@ public class MacroGroupEditActivity extends AppCompatActivity {
         LinearLayout crow = new LinearLayout(this);
         crow.setOrientation(LinearLayout.HORIZONTAL);
         crow.setGravity(Gravity.CENTER_VERTICAL);
-        crow.setPadding(dp(52), 0, dp(12), dp(8));
+        crow.setPadding(dp(40), 0, dp(12), dp(8));
+        // 开/关胶囊用条件分支 tab 同款配色：开=满足绿，关=不满足红（深浅色各自适配）
+        boolean nightNow = Night.on(this);
         TextView sw = smallText(on ? getString(R.string.macro_group_switch_on)
                         : getString(R.string.macro_group_switch_off),
-                0xFFFFFFFF, 12f, v -> {
+                on ? C_YES : 0xFFC8473B, 12f, v -> {
                     try { putSafe(st, "on", !on); } catch (Throwable ignored) {}
                     if (persist != null) persist.run();
                     render();
                 });
         sw.setPadding(dp(14), dp(4), dp(14), dp(4));
-        sw.setBackground(roundBg(on ? C_SWITCH : 0xFF9AA0A8, 10, 0));
+        sw.setBackground(roundBg(on
+                ? (nightNow ? 0xFF1F3527 : 0xFFE7F5EC)
+                : (nightNow ? 0xFF3A2320 : 0xFFFAE7E4), 10, 0));
         crow.addView(sw);
         TextView gapChip = chip(gapText(st), v -> openGapDialog(st));
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         clp.leftMargin = dp(8);
         crow.addView(gapChip, clp);
+        // 空开关：解散置灰不可点（没子步骤可摊）
+        final boolean hasKids = !subList(st, "steps").isEmpty();
+        TextView dis = smallText(getString(R.string.macro_group_switch_dissolve),
+                hasKids ? Night.slateText(this) : 0xFFB0B6BE, 12f,
+                hasKids ? (v -> confirmDissolveSwitch(st, list, idx, persist)) : null);
+        dis.setPadding(dp(12), dp(4), dp(4), dp(4));
+        crow.addView(dis);
         box.addView(crow);
 
-        final List<JSONObject> children = subList(st, "steps");
-        final Runnable saveChildren = () -> saveSub(st, "steps", children);
-        LinearLayout cbody = new LinearLayout(this);
-        cbody.setOrientation(LinearLayout.VERTICAL);
-        cbody.setPadding(dp(10), dp(8), 0, dp(2));
-        if (!on) cbody.setAlpha(0.55f); // 关着灰显子步骤，表示整块停用
-        box.addView(cbody);
-        renderList(children, cbody, 0, saveChildren);
-        if (children.isEmpty()) {
-            cbody.addView(smallText(getString(R.string.macro_group_empty), Night.ter(this), 12f, null));
+        if (!st.optBoolean("fold", false)) {
+            if (depth < MAX_INLINE_DEPTH) {
+                final List<JSONObject> children = subList(st, "steps");
+                final Runnable saveChildren = () -> saveSub(st, "steps", children);
+                LinearLayout cbody = new LinearLayout(this);
+                cbody.setOrientation(LinearLayout.VERTICAL);
+                cbody.setPadding(depth > 0 ? dp(6) : dp(10), dp(8), 0, dp(2));
+                if (!on) cbody.setAlpha(0.55f); // 关着灰显子步骤，表示整块停用
+                box.addView(cbody);
+                renderList(children, cbody, 0, depth + 1, trailChild(st, trail), saveChildren);
+                if (children.isEmpty()) {
+                    cbody.addView(smallText(getString(R.string.macro_group_empty), Night.ter(this), 12f, null));
+                }
+                TextView addChild = smallText(getString(R.string.macro_group_add_child), Night.sub(this), 12f,
+                        v -> showAddStepSheet(children, -1, saveChildren));
+                addChild.setPadding(depth > 0 ? dp(6) : dp(10), dp(8), 0, dp(4));
+                cbody.addView(addChild);
+            } else {
+                box.addView(drillRow(st, trail, persist)); // 嵌套超 inline 上限：改钻取管理
+            }
         }
-        TextView addChild = smallText(getString(R.string.macro_group_add_child), Night.sub(this), 12f,
-                v -> showAddStepSheet(children, -1, saveChildren));
-        addChild.setPadding(dp(10), dp(8), 0, dp(4));
-        cbody.addView(addChild);
         parent.addView(wrap);
         return wrap;
     }
 
     private View renderRepeat(final JSONObject st, final List<JSONObject> list, final int idx,
-                              final int indent, LinearLayout parent, final Runnable persist,
+                              final int indent, final int depth, final String trail,
+                              LinearLayout parent, final Runnable persist,
                               final List<View> views) {
         LinearLayout box = card(Night.card(this), Night.line(this), 18);
+        if (depth > 0) box.setPadding(dp(4), dp(8), dp(4), dp(8)); // 嵌套层压缩内边距，把宽度让给内容
         GradientDrawable bg = roundBg(Night.card(this), 18, Night.line(this));
         bg.setStroke(Math.max(1, dp(1)), Night.line(this));
         bg.setCornerRadius(dp(18));
@@ -680,13 +1127,14 @@ public class MacroGroupEditActivity extends AppCompatActivity {
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(foldToggle(st, persist));
         head.addView(badge("⟳", C_REPEAT));
         // v195：标题可点改名；改名后原类型名+参数降为小字
         LinearLayout nbox = new LinearLayout(this);
         nbox.setOrientation(LinearLayout.VERTICAL);
         nbox.addView(smallText(customName(st).isEmpty()
                 ? getString(R.string.macro_group_repeat_title) : customName(st),
-                Night.ink(this), 14f, v -> openStepNameDialog(st, persist)));
+                Night.ink(this), 14f, titleClick(st, persist)));
         if (!customSub(st).isEmpty()) {
             nbox.addView(smallText(customSub(st), Night.ter(this), 11f, null));
         }
@@ -699,37 +1147,57 @@ public class MacroGroupEditActivity extends AppCompatActivity {
         cnt.setPadding(dp(6), dp(3), dp(6), dp(3));
         cnt.setBackground(roundBg(Night.on(this) ? 0xFF33291A : 0xFFFDF3E6, 10, 0));
         cnt.setOnClickListener(v -> editStep(st, list, idx, persist));
-        head.addView(cnt);
         TextView gapChip = chip(gapText(st), v -> openGapDialog(st));
         LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         glp.leftMargin = dp(8);
-        head.addView(gapChip, glp);
+        if (depth == 0) {
+            head.addView(cnt);
+            head.addView(gapChip, glp);
+        }
+        if (st.optBoolean("fold", false)) head.addView(foldChip(subList(st, "steps").size()));
         final View boxRef = wrap;
         head.addView(iconBtn("delete", 0xFFC8473B, v -> deleteStep(st, list, idx, persist)));
         head.addView(dragHandle(list, idx, views, boxRef, persist));
         box.addView(head);
-
-        final List<JSONObject> children = subList(st, "steps");
-        final Runnable saveChildren = () -> saveSub(st, "steps", children);
-        LinearLayout cbody = new LinearLayout(this);
-        cbody.setOrientation(LinearLayout.VERTICAL);
-        cbody.setPadding(dp(10), dp(8), 0, dp(2));
-        box.addView(cbody);
-        renderList(children, cbody, 0, saveChildren);
-        if (children.isEmpty()) {
-            cbody.addView(smallText(getString(R.string.macro_group_empty), Night.ter(this), 12f, null));
+        if (depth > 0) {
+            // 嵌套层：次数/间隔 chip 挪到第二行，第一行整宽让给名字，防名字被挤成竖排字
+            LinearLayout crow = new LinearLayout(this);
+            crow.setOrientation(LinearLayout.HORIZONTAL);
+            crow.setGravity(Gravity.CENTER_VERTICAL);
+            crow.setPadding(dp(36), dp(6), 0, 0);
+            crow.addView(cnt);
+            crow.addView(gapChip, glp);
+            box.addView(crow);
         }
-        TextView addChild = smallText(getString(R.string.macro_group_add_child), Night.sub(this), 12f,
-                v -> showAddStepSheet(children, -1, saveChildren));
-        addChild.setPadding(dp(10), dp(8), dp(10), dp(4));
-        cbody.addView(addChild);
+
+        if (!st.optBoolean("fold", false)) {
+            if (depth < MAX_INLINE_DEPTH) {
+                final List<JSONObject> children = subList(st, "steps");
+                final Runnable saveChildren = () -> saveSub(st, "steps", children);
+                LinearLayout cbody = new LinearLayout(this);
+                cbody.setOrientation(LinearLayout.VERTICAL);
+                cbody.setPadding(depth > 0 ? dp(6) : dp(10), dp(8), 0, dp(2));
+                box.addView(cbody);
+                renderList(children, cbody, 0, depth + 1, trailChild(st, trail), saveChildren);
+                if (children.isEmpty()) {
+                    cbody.addView(smallText(getString(R.string.macro_group_empty), Night.ter(this), 12f, null));
+                }
+                TextView addChild = smallText(getString(R.string.macro_group_add_child), Night.sub(this), 12f,
+                        v -> showAddStepSheet(children, -1, saveChildren));
+                addChild.setPadding(depth > 0 ? dp(6) : dp(10), dp(8), dp(10), dp(4));
+                cbody.addView(addChild);
+            } else {
+                box.addView(drillRow(st, trail, persist)); // 嵌套超 inline 上限：改钻取管理
+            }
+        }
         parent.addView(wrap);
         return wrap;
     }
 
     private View renderCond(final JSONObject st, final List<JSONObject> list, final int idx,
-                            final int indent, LinearLayout parent, final boolean isWait,
+                            final int indent, final int depth, final String trail,
+                            LinearLayout parent, final boolean isWait,
                             final Runnable persist, final List<View> views) {
         // 判断头 + 单线切换合为一张卡片（统一白底、无拼接底色），卡片间距靠主线竖线连接
         LinearLayout box = card(Night.card(this), Night.line(this), 16);
@@ -740,11 +1208,13 @@ public class MacroGroupEditActivity extends AppCompatActivity {
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.setPadding(dp(12), dp(11), dp(10), dp(11));
+        head.setPadding(dp(4), depth > 0 ? dp(8) : dp(11),
+                depth > 0 ? dp(8) : dp(10), depth > 0 ? dp(8) : dp(11));
         TextView dia = smallText(isWait ? "⏳" : "◈", 0xFFFFFFFF, 15f, null);
         dia.setGravity(Gravity.CENTER);
         dia.setBackground(roundBg(C_COND, 8, 0));
         dia.setLayoutParams(new LinearLayout.LayoutParams(dp(30), dp(30)));
+        head.addView(foldToggle(st, persist));
         head.addView(dia);
         // v195：标题可点改名；改名后原条件描述降为小字
         LinearLayout nbox = new LinearLayout(this);
@@ -752,13 +1222,16 @@ public class MacroGroupEditActivity extends AppCompatActivity {
         nbox.addView(smallText(customName(st).isEmpty()
                 ? (isWait ? getString(R.string.macro_group_wait_title) + " · " + condDesc(st) : condDesc(st))
                 : customName(st),
-                Night.ink(this), 14f, v -> openStepNameDialog(st, persist)));
+                Night.ink(this), 14f, titleClick(st, persist)));
         if (!customSub(st).isEmpty()) {
             nbox.addView(smallText(customSub(st), Night.ter(this), 11f, null));
         }
         nbox.setPadding(dp(10), 0, dp(6), 0);
         head.addView(nbox, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        if (st.optBoolean("fold", false)) {
+            head.addView(foldChip(subList(st, "then").size() + subList(st, "else").size()));
+        }
         head.addView(iconBtn("edit", C_COND, v -> openCondDialog(st)));
         head.addView(iconBtn("delete", 0xFFC8473B, v -> deleteStep(st, list, idx, persist)));
         head.addView(dragHandle(list, idx, views, wrap, persist));
@@ -768,8 +1241,9 @@ public class MacroGroupEditActivity extends AppCompatActivity {
             LinearLayout crow = new LinearLayout(this);
             crow.setOrientation(LinearLayout.HORIZONTAL);
             crow.setGravity(Gravity.CENTER_VERTICAL);
-            crow.setPadding(dp(52), 0, dp(12), dp(8));
-            crow.addView(chip(gapText(st), v -> openGapDialog(st)));
+            crow.setPadding(dp(40), 0, dp(12), dp(8));
+            // 等待步的 gap 是轮询间隔，不是运行后间隔，标题单独传
+            crow.addView(chip(gapText(st), v -> openGapDialog(st, R.string.macro_group_wait_poll_title)));
             TextView rChip = chip(retriesStr(st), v -> openRetriesDialog(st));
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -778,66 +1252,72 @@ public class MacroGroupEditActivity extends AppCompatActivity {
             box.addView(crow);
         }
 
-        // 头部与下面的切换条之间：一条很淡的分隔线
-        View divider = new View(this);
-        divider.setBackgroundColor(Night.line(this));
-        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
-        dlp.leftMargin = dp(12);
-        dlp.rightMargin = dp(12);
-        box.addView(divider, dlp);
+        // 收起态：分隔线/切换条/子步骤整块不渲染；嵌套超 inline 上限改钻取管理行
+        if (!st.optBoolean("fold", false) && depth >= MAX_INLINE_DEPTH) {
+            box.addView(drillRow(st, trail, persist));
+        } else if (!st.optBoolean("fold", false)) {
+            // 头部与下面的切换条之间：一条很淡的分隔线
+            View divider = new View(this);
+            divider.setBackgroundColor(Night.line(this));
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
+            dlp.leftMargin = dp(4);
+            dlp.rightMargin = dp(8);
+            box.addView(divider, dlp);
 
-        // 切换条
-        final List<JSONObject> thenList = subList(st, "then");
-        final List<JSONObject> elseList = subList(st, "else");
-        String cur = activeBranch.get(st);
-        if (!"then".equals(cur) && !"else".equals(cur)) cur = "then";
-        if (isWait) cur = "else"; // v249：等待步只有子线（重试用完进），满足回主线
-        final String line = cur;
+            // 切换条
+            final List<JSONObject> thenList = subList(st, "then");
+            final List<JSONObject> elseList = subList(st, "else");
+            String cur = activeBranch.get(st);
+            if (!"then".equals(cur) && !"else".equals(cur)) cur = "then";
+            if (isWait) cur = "else"; // v249：等待步只有子线（重试用完进），满足回主线
+            final String line = cur;
 
-        LinearLayout tabs = new LinearLayout(this);
-        tabs.setOrientation(LinearLayout.HORIZONTAL);
-        tabs.setBackground(roundBg(Night.press(this), 12, 0));
-        tabs.setPadding(dp(4), dp(4), dp(4), dp(4));
-        LinearLayout.LayoutParams tabsLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        tabsLp.leftMargin = dp(12);
-        tabsLp.rightMargin = dp(12);
-        tabsLp.topMargin = dp(10);
-        tabs.setLayoutParams(tabsLp);
-        LinearLayout.LayoutParams tabLp = new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        final TextView thenTab = isWait ? null : branchTab(getString(R.string.macro_group_then),
-                thenList.size(), "then".equals(line), C_YES, 0xFFE7F5EC, 0xFF1F3527);
-        final TextView elseTab = branchTab(isWait ? getString(R.string.macro_group_wait_else)
-                        : getString(R.string.macro_group_else), elseList.size(),
-                // v245：不满足线激活态改红色高亮（红字+浅红底），跟满足线绿区分
-                "else".equals(line), 0xFFC8473B, 0xFFFAE7E4, 0xFF3A2320);
-        if (thenTab != null) {
-            thenTab.setLayoutParams(tabLp);
-            thenTab.setOnClickListener(v -> { activeBranch.put(st, "then"); render(); });
+            LinearLayout tabs = new LinearLayout(this);
+            tabs.setOrientation(LinearLayout.HORIZONTAL);
+            tabs.setBackground(roundBg(Night.press(this), 12, 0));
+            tabs.setPadding(dp(4), dp(4), dp(4), dp(4));
+            LinearLayout.LayoutParams tabsLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            tabsLp.leftMargin = dp(4);
+            tabsLp.rightMargin = dp(8);
+            tabsLp.topMargin = dp(10);
+            tabs.setLayoutParams(tabsLp);
+            LinearLayout.LayoutParams tabLp = new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            final TextView thenTab = isWait ? null : branchTab(getString(R.string.macro_group_then),
+                    thenList.size(), "then".equals(line), C_YES, 0xFFE7F5EC, 0xFF1F3527);
+            final TextView elseTab = branchTab(isWait ? getString(R.string.macro_group_wait_else)
+                            : getString(R.string.macro_group_else), elseList.size(),
+                    // v245：不满足线激活态改红色高亮（红字+浅红底），跟满足线绿区分
+                    "else".equals(line), 0xFFC8473B, 0xFFFAE7E4, 0xFF3A2320);
+            if (thenTab != null) {
+                thenTab.setLayoutParams(tabLp);
+                thenTab.setOnClickListener(v -> { activeBranch.put(st, "then"); render(); });
+            }
+            elseTab.setLayoutParams(tabLp);
+            elseTab.setOnClickListener(v -> { activeBranch.put(st, "else"); render(); });
+            if (thenTab != null) tabs.addView(thenTab);
+            tabs.addView(elseTab);
+            box.addView(tabs);
+
+            final List<JSONObject> shown = "then".equals(line) ? thenList : elseList;
+            final Runnable saveBranch = () -> saveSub(st, line, shown);
+            LinearLayout body = new LinearLayout(this);
+            body.setOrientation(LinearLayout.VERTICAL);
+            body.setPadding(dp(4), depth > 0 ? dp(8) : dp(10),
+                    depth > 0 ? dp(8) : dp(12), depth > 0 ? dp(8) : dp(10));
+            renderList(shown, body, 0, depth + 1, trailChild(st, trail), saveBranch);
+            if (shown.isEmpty()) body.addView(smallText(getString(R.string.macro_group_empty),
+                    Night.ter(this), 12f, null));
+            TextView add = smallText(isWait ? getString(R.string.macro_group_wait_add_else)
+                    : ("then".equals(line) ? getString(R.string.macro_group_add_then)
+                            : getString(R.string.macro_group_add_else)),
+                    Night.sub(this), 12f, v -> showAddStepSheet(shown, -1, saveBranch));
+            add.setPadding(dp(8), dp(6), dp(8), dp(4));
+            body.addView(add);
+            box.addView(body);
         }
-        elseTab.setLayoutParams(tabLp);
-        elseTab.setOnClickListener(v -> { activeBranch.put(st, "else"); render(); });
-        if (thenTab != null) tabs.addView(thenTab);
-        tabs.addView(elseTab);
-        box.addView(tabs);
-
-        final List<JSONObject> shown = "then".equals(line) ? thenList : elseList;
-        final Runnable saveBranch = () -> saveSub(st, line, shown);
-        LinearLayout body = new LinearLayout(this);
-        body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(dp(12), dp(10), dp(12), dp(10));
-        renderList(shown, body, 0, saveBranch);
-        if (shown.isEmpty()) body.addView(smallText(getString(R.string.macro_group_empty),
-                Night.ter(this), 12f, null));
-        TextView add = smallText(isWait ? getString(R.string.macro_group_wait_add_else)
-                : ("then".equals(line) ? getString(R.string.macro_group_add_then)
-                        : getString(R.string.macro_group_add_else)),
-                Night.sub(this), 12f, v -> showAddStepSheet(shown, -1, saveBranch));
-        add.setPadding(dp(8), dp(6), dp(8), dp(4));
-        body.addView(add);
-        box.addView(body);
         parent.addView(wrap);
         return wrap;
     }
@@ -864,101 +1344,150 @@ public class MacroGroupEditActivity extends AppCompatActivity {
 
     private void showAddStepSheet(final List<JSONObject> target, final int replaceIdx,
                                   final Runnable persist) {
+        // 顺序：内容步骤 → 循环/容器 → 分支/流程 → 辅助 → 输出
+        // glyph 与文字分列：glyph 定宽一列，文字起始 x 全行对齐
         final String[] items = {
-                "▤  " + getString(R.string.macro_group_add_macro),
-                "⚡  " + getString(R.string.macro_group_add_action),
-                "▣  " + getString(R.string.macro_group_add_group),
-                "⟳  " + getString(R.string.macro_group_add_repeat),
-                "◈  " + getString(R.string.macro_group_cond_title)
-                , "⊕  " + getString(R.string.macro_group_add_counter)
-                , "◉  " + getString(R.string.macro_group_add_choose)
-                , "»  " + getString(R.string.macro_group_add_runctl)
-                , "✉  " + getString(R.string.macro_group_add_notify)
-                , "⏳  " + getString(R.string.macro_group_add_wait)
-                , "⏻  " + getString(R.string.macro_group_add_switch)
+                getString(R.string.macro_group_add_macro),
+                getString(R.string.macro_group_add_action),
+                getString(R.string.macro_group_add_group),
+                getString(R.string.macro_group_add_repeat),
+                getString(R.string.macro_group_add_switch),
+                getString(R.string.macro_group_cond_title)
+                , getString(R.string.macro_group_add_wait)
+                , getString(R.string.macro_group_add_choose)
+                , getString(R.string.macro_group_add_runctl)
+                , getString(R.string.macro_group_add_counter)
+                , getString(R.string.macro_group_add_countdown)
+                , getString(R.string.macro_group_add_notify)
         };
-        new AlertDialog.Builder(this)
+        // 易丢字符用 unicode 转义写死，防编辑链路吞字
+        final String[] glyphs = {"▤", "", "▣", "", "⏻", "◈", "⏳", "◉", "»", "⊕", "⏱", "✉"};
+        // 动作/重复运行两个 glyph 用码点拼：这俩字符在编辑链路里会被吞，源码只留 ASCII
+        glyphs[1] = new String(Character.toChars(0x26A1));
+        glyphs[3] = new String(Character.toChars(0x27F3));
+        // 紧凑自定义行 + 圆角窗：系统 setItems 行距大，弹窗上下撑太开
+        // ScrollView 自限高约 6 行（onMeasure 封顶），超出内部滚动，不依赖父布局参数
+        android.widget.ScrollView sv = new android.widget.ScrollView(this) {
+            @Override protected void onMeasure(int wSpec, int hSpec) {
+                int maxH = dp(248);
+                if (android.view.View.MeasureSpec.getSize(hSpec) > maxH) {
+                    hSpec = android.view.View.MeasureSpec.makeMeasureSpec(maxH,
+                            android.view.View.MeasureSpec.AT_MOST);
+                }
+                super.onMeasure(wSpec, hSpec);
+            }
+        };
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(dp(8), dp(4), dp(8), dp(8));
+        final AlertDialog[] dlg = new AlertDialog[1];
+        for (int i = 0; i < items.length; i++) {
+            final int w = i;
+            list.addView(pickRowGlyph(glyphs[i], items[i], v -> {
+                dlg[0].dismiss();
+                handleAddPick(target, replaceIdx, persist, w);
+            }));
+        }
+        sv.addView(list);
+        dlg[0] = new AlertDialog.Builder(this)
                 .setTitle(R.string.macro_group_add_step)
-                .setItems(items, (d, w) -> {
-                    switch (w) {
-                        case 0: pickMacro(target, replaceIdx, persist, false, ""); break;
-                        case 1: pickAction(target, replaceIdx, persist, false, ""); break;
-                        case 2: pickGroup(target, replaceIdx, persist, false, ""); break;
-                        case 3: {
-                            JSONObject st = new JSONObject();
-                            putSafe(st, "type", "repeat");
-                            putSafe(st, "times", 3);
-                            putSafe(st, "gap", 300);
-                            putSafe(st, "steps", new JSONArray());
-                            insertStep(target, replaceIdx, st, persist);
-                            break;
-                        }
-                        case 4: {
-                            JSONObject st = new JSONObject();
-                            putSafe(st, "type", "cond");
-                            putSafe(st, "gap", 300);
-                            putSafe(st, "cond", new JSONObject());
-                            putSafe(st, "then", new JSONArray());
-                            putSafe(st, "else", new JSONArray());
-                            insertStep(target, replaceIdx, st, persist);
-                            openCondDialog(st);
-                            break;
-                        }
-                        case 5: {
-                            pickCounterOp(target, replaceIdx, persist, false, "");
-                            break;
-                        }
-                        case 6: {
-                            JSONObject st = new JSONObject();
-                            putSafe(st, "type", "choose");
-                            putSafe(st, "active", 0);
-                            putSafe(st, "steps", new JSONArray());
-                            putSafe(st, "gap", 300);
-                            insertStep(target, replaceIdx, st, persist);
-                            openChooseDialog(st, persist);
-                            break;
-                        }
-                        case 7: {
-                            JSONObject st = new JSONObject();
-                            putSafe(st, "type", "runctl");
-                            putSafe(st, "mode", "jump");
-                            putSafe(st, "gap", 300); // 间隔即「跳前等待」，chip 可改
-                            insertStep(target, replaceIdx, st, persist);
-                            openJumpPicker(st, persist);
-                            break;
-                        }
-                        case 8: {
-                            JSONObject st = new JSONObject();
-                            putSafe(st, "type", "notify");
-                            putSafe(st, "gap", 300);
-                            insertStep(target, replaceIdx, st, persist);
-                            openNotifyDialog(st, persist);
-                            break;
-                        }
-                        case 10: {
-                            JSONObject st = new JSONObject();
-                            putSafe(st, "type", "switch");
-                            putSafe(st, "on", true);
-                            putSafe(st, "gap", 300);
-                            putSafe(st, "steps", new JSONArray());
-                            insertStep(target, replaceIdx, st, persist);
-                            break;
-                        }
-                        case 9: {
-                            JSONObject st = new JSONObject();
-                            putSafe(st, "type", "wait");
-                            putSafe(st, "gap", 500); // 间隔 chip 复用当轮询间隔
-                            putSafe(st, "retries", 20); // 0=无限
-                            putSafe(st, "cond", new JSONObject());
-                            putSafe(st, "else", new JSONArray());
-                            insertStep(target, replaceIdx, st, persist);
-                            openCondDialog(st);
-                            break;
-                        }
-                    }
-                })
+                .setView(sv)
                 .setNegativeButton(R.string.macro_cancel, null)
                 .show();
+        WorkbenchPresetEditDialog.roundWindow(dlg[0]);
+        // 窗宽贴内容收窄，消灭右边死白
+        android.view.Window win = dlg[0].getWindow();
+        if (win != null) win.setLayout(android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+    }
+
+    /** 添加步骤选择行点击分发（原 setItems 内联回调，抽出来供紧凑行共用）。 */
+    private void handleAddPick(final List<JSONObject> target, final int replaceIdx,
+                               final Runnable persist, final int w) {
+        switch (w) {
+            case 0: pickMacro(target, replaceIdx, persist, false, ""); break;
+            case 1: pickAction(target, replaceIdx, persist, false, ""); break;
+            case 2: pickGroup(target, replaceIdx, persist, false, ""); break;
+            case 3: {
+                JSONObject st = new JSONObject();
+                putSafe(st, "type", "repeat");
+                putSafe(st, "times", 3);
+                putSafe(st, "gap", 300);
+                putSafe(st, "steps", new JSONArray());
+                insertStep(target, replaceIdx, st, persist);
+                break;
+            }
+            case 4: {
+                JSONObject st = new JSONObject();
+                putSafe(st, "type", "switch");
+                putSafe(st, "on", true);
+                putSafe(st, "gap", 300);
+                putSafe(st, "steps", new JSONArray());
+                insertStep(target, replaceIdx, st, persist);
+                break;
+            }
+            case 5: {
+                JSONObject st = new JSONObject();
+                putSafe(st, "type", "cond");
+                putSafe(st, "gap", 300);
+                putSafe(st, "cond", new JSONObject());
+                putSafe(st, "then", new JSONArray());
+                putSafe(st, "else", new JSONArray());
+                insertStep(target, replaceIdx, st, persist);
+                openCondDialog(st);
+                break;
+            }
+            case 6: {
+                JSONObject st = new JSONObject();
+                putSafe(st, "type", "wait");
+                putSafe(st, "gap", 500); // 间隔 chip 复用当轮询间隔
+                putSafe(st, "retries", 20); // 0=无限
+                putSafe(st, "cond", new JSONObject());
+                putSafe(st, "else", new JSONArray());
+                insertStep(target, replaceIdx, st, persist);
+                openCondDialog(st);
+                break;
+            }
+            case 7: {
+                JSONObject st = new JSONObject();
+                putSafe(st, "type", "choose");
+                putSafe(st, "active", 0);
+                putSafe(st, "steps", new JSONArray());
+                putSafe(st, "gap", 300);
+                insertStep(target, replaceIdx, st, persist);
+                openChooseDialog(st, persist);
+                break;
+            }
+            case 8: {
+                JSONObject st = new JSONObject();
+                putSafe(st, "type", "runctl");
+                putSafe(st, "mode", "jump");
+                putSafe(st, "gap", 300); // 间隔即「跳前等待」，chip 可改
+                insertStep(target, replaceIdx, st, persist);
+                openJumpPicker(st, persist);
+                break;
+            }
+            case 9: {
+                pickCounterOp(target, replaceIdx, persist, false, "");
+                break;
+            }
+            case 10: {
+                JSONObject st = new JSONObject();
+                putSafe(st, "type", "countdown");
+                putSafe(st, "secs", 3);
+                putSafe(st, "gap", 300);
+                insertStep(target, replaceIdx, st, persist);
+                break;
+            }
+            case 11: {
+                JSONObject st = new JSONObject();
+                putSafe(st, "type", "notify");
+                putSafe(st, "gap", 300);
+                insertStep(target, replaceIdx, st, persist);
+                openNotifyDialog(st, persist);
+                break;
+            }
+        }
     }
 
     private void insertStep(List<JSONObject> target, int replaceIdx, JSONObject st,
@@ -983,7 +1512,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
             labels[i] = MacroStore.name(ms.get(i)) + (replace && id.equals(curId) ? "  ✓" : "");
         }
         new AlertDialog.Builder(this)
-                .setTitle(replace ? R.string.macro_group_replace_macro : R.string.macro_group_add_macro)
+                .setTitle(replace ? R.string.macro_group_replace_macro : R.string.macro_group_pick_macro_title)
                 .setItems(labels, (d, w) -> {
                     JSONObject st = new JSONObject();
                     putSafe(st, "type", "macro");
@@ -1029,7 +1558,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
             labels[i] = MacroStore.name(cand.get(i)) + (replace && id.equals(curId) ? "  ✓" : "");
         }
         new AlertDialog.Builder(this)
-                .setTitle(replace ? R.string.macro_group_replace_group : R.string.macro_group_add_group)
+                .setTitle(replace ? R.string.macro_group_replace_group : R.string.macro_group_pick_group_title)
                 .setItems(labels, (d, w) -> {
                     JSONObject st = new JSONObject();
                     putSafe(st, "type", "group");
@@ -1202,16 +1731,111 @@ public class MacroGroupEditActivity extends AppCompatActivity {
     }
 
     private void openGapDialog(final JSONObject st) {
+        openGapDialog(st, R.string.macro_group_gap_title);
+    }
+
+    /** 间隔/轮询 chip 共用弹窗，标题按语义传（运行后间隔 / 轮询间隔）。 */
+    private void openGapDialog(final JSONObject st, final int titleRes) {
         final EditText et = new EditText(this);
         et.setInputType(InputType.TYPE_CLASS_TEXT);
         et.setText(st.optString("gap", "0"));
-        new AlertDialog.Builder(this).setTitle(R.string.macro_group_gap_title).setView(et)
+        new AlertDialog.Builder(this).setTitle(titleRes).setView(et)
                 .setPositiveButton(R.string.macro_ok, (d, w) -> {
                     String raw = et.getText().toString().trim();
                     if (raw.isEmpty()) raw = "0";
                     putSafe(st, "gap", raw);
                     render();
                 }).setNegativeButton(R.string.macro_cancel, null).show();
+    }
+
+    private String secsStr(final JSONObject st) {
+        return MacroFormat.fmtDur(st.optDouble("secs", 3));
+    }
+
+    /** 倒计时时长编辑弹窗：时/分/秒分开设（秒支持 0.几 小数），合计写回 secs。 */
+    private void openSecsDialog(final JSONObject st) {
+        final double cur = Math.max(0.1, st.optDouble("secs", 3));
+        final long h0 = (long) (cur / 3600);
+        final long m0 = (long) ((cur % 3600) / 60);
+        final double s0 = cur - h0 * 3600 - m0 * 60;
+        final EditText eh = new EditText(this);
+        final EditText em = new EditText(this);
+        final EditText es = new EditText(this);
+        eh.setInputType(InputType.TYPE_CLASS_NUMBER);
+        em.setInputType(InputType.TYPE_CLASS_NUMBER);
+        es.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        eh.setText(String.valueOf(h0));
+        em.setText(String.valueOf(m0));
+        es.setText(MacroFormat.secsNum(s0));
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(20), dp(8), dp(20), dp(4));
+        row.addView(eh, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(unitText("小时"));
+        row.addView(em, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(unitText("分"));
+        row.addView(es, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(unitText("秒"));
+        new AlertDialog.Builder(this).setTitle(R.string.macro_group_countdown_dur_title).setView(row)
+                .setPositiveButton(R.string.macro_ok, (d, w) -> {
+                    try {
+                        double hh = Math.max(0, Double.parseDouble(orZero(eh.getText().toString())));
+                        double mm = Math.max(0, Double.parseDouble(orZero(em.getText().toString())));
+                        double ss = Math.max(0, Double.parseDouble(orZero(es.getText().toString())));
+                        putSafe(st, "secs", Math.max(0.1, hh * 3600 + mm * 60 + ss));
+                    } catch (Throwable ignored) {}
+                    render();
+                }).setNegativeButton(R.string.macro_cancel, null).show();
+    }
+
+    /** glyph 定宽列 + 文字列的行：文字首字全行对齐（glyph 宽窄不一会带歪文字起点）。 */
+    private View pickRowGlyph(String glyph, String text, View.OnClickListener click) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(12), dp(9), dp(12), dp(9));
+        TextView g = new TextView(this);
+        g.setText(glyph);
+        g.setTextSize(14f);
+        g.setTextColor(Night.sub(this));
+        g.setGravity(Gravity.CENTER);
+        g.setLayoutParams(new LinearLayout.LayoutParams(dp(24),
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+        row.addView(g);
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextSize(15f);
+        t.setTextColor(Night.ink(this));
+        t.setLayoutParams(new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(t);
+        row.setOnClickListener(click);
+        return row;
+    }
+
+    /** 选择类弹窗的紧凑单行：行距比系统 setItems 小，弹窗不撑那么高。 */
+    private TextView pickRow(String text, View.OnClickListener click) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextSize(15f);
+        tv.setTextColor(Night.ink(this));
+        tv.setPadding(dp(12), dp(9), dp(12), dp(9));
+        tv.setOnClickListener(click);
+        return tv;
+    }
+
+    private TextView unitText(String t) {
+        TextView tv = smallText(t, Night.sub(this), 13f, null);
+        tv.setPadding(dp(2), 0, dp(6), 0);
+        return tv;
+    }
+
+    private static String orZero(String s) {
+        return s == null || s.trim().isEmpty() ? "0" : s.trim();
     }
 
     private void openCondDialog(final JSONObject st) {
@@ -1228,34 +1852,67 @@ public class MacroGroupEditActivity extends AppCompatActivity {
                 , getString(R.string.macro_group_cond_image)
                 , getString(R.string.macro_group_cond_text)
         };
-        new AlertDialog.Builder(this).setTitle(R.string.macro_group_cond_title)
-                .setItems(kinds, (d, w) -> {
-                    switch (w) {
-                        case 0: pickCondApp(st); break;
-                        case 1: pickCondOrientation(st); break;
-                        case 2: pickCondTime(st); break;
-                        case 3: pickCondCharging(st); break;
-                        case 4: pickCondBattery(st); break;
-                        case 5: pickCondWifi(st); break;
-                        case 6: pickCondCount(st); break;
-                        case 7: {
-                            JSONObject ic = st.optJSONObject("cond");
-                            if (ic == null) ic = new JSONObject();
-                            putSafe(ic, "kind", "image");
-                            putSafe(st, "cond", ic);
-                            openImageCondMenu(st);
-                            break;
-                        }
-                        case 8: {
-                            JSONObject tc = st.optJSONObject("cond");
-                            if (tc == null) tc = new JSONObject();
-                            putSafe(tc, "kind", "text");
-                            putSafe(st, "cond", tc);
-                            openTextCondMenu(st);
-                            break;
-                        }
-                    }
-                }).setNegativeButton(R.string.macro_cancel, null).show();
+        // 紧凑自定义行 + 圆角窗，跟添加步骤面板同款；自限高约 6 行内部滚动
+        android.widget.ScrollView sv = new android.widget.ScrollView(this) {
+            @Override protected void onMeasure(int wSpec, int hSpec) {
+                int maxH = dp(248);
+                if (android.view.View.MeasureSpec.getSize(hSpec) > maxH) {
+                    hSpec = android.view.View.MeasureSpec.makeMeasureSpec(maxH,
+                            android.view.View.MeasureSpec.AT_MOST);
+                }
+                super.onMeasure(wSpec, hSpec);
+            }
+        };
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(dp(8), dp(4), dp(8), dp(8));
+        final AlertDialog[] dlg = new AlertDialog[1];
+        for (int i = 0; i < kinds.length; i++) {
+            final int w = i;
+            list.addView(pickRow(kinds[i], v -> {
+                dlg[0].dismiss();
+                handleCondPick(st, w);
+            }));
+        }
+        sv.addView(list);
+        dlg[0] = new AlertDialog.Builder(this)
+                .setTitle(R.string.macro_group_cond_title)
+                .setView(sv)
+                .setNegativeButton(R.string.macro_cancel, null)
+                .show();
+        WorkbenchPresetEditDialog.roundWindow(dlg[0]);
+        android.view.Window win = dlg[0].getWindow();
+        if (win != null) win.setLayout(android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+    }
+
+    /** 条件类型选择行点击分发（原 setItems 内联回调）。 */
+    private void handleCondPick(final JSONObject st, final int w) {
+        switch (w) {
+            case 0: pickCondApp(st); break;
+            case 1: pickCondOrientation(st); break;
+            case 2: pickCondTime(st); break;
+            case 3: pickCondCharging(st); break;
+            case 4: pickCondBattery(st); break;
+            case 5: pickCondWifi(st); break;
+            case 6: pickCondCount(st); break;
+            case 7: {
+                JSONObject ic = st.optJSONObject("cond");
+                if (ic == null) ic = new JSONObject();
+                putSafe(ic, "kind", "image");
+                putSafe(st, "cond", ic);
+                openImageCondMenu(st);
+                break;
+            }
+            case 8: {
+                JSONObject tc = st.optJSONObject("cond");
+                if (tc == null) tc = new JSONObject();
+                putSafe(tc, "kind", "text");
+                putSafe(st, "cond", tc);
+                openTextCondMenu(st);
+                break;
+            }
+        }
     }
 
     // ---------------- v175 图像模板匹配条件 ----------------
@@ -1513,6 +2170,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
             case "runctl": return "»";
             case "notify": return "✉";
             case "switch": return "⏻";
+            case "countdown": return "⏱";
             default: return "▤";
         }
     }
@@ -1531,6 +2189,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
             case "runctl": return C_JUMP;
             case "notify": return C_NOTIFY;
             case "switch": return C_SWITCH;
+            case "countdown": return C_COUNTDOWN;
             default: return C_MACRO;
         }
     }
@@ -1636,6 +2295,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
         dia.setGravity(Gravity.CENTER);
         dia.setBackground(roundBg(C_CHOOSE, 8, 0));
         dia.setLayoutParams(new LinearLayout.LayoutParams(dp(30), dp(30)));
+        head.addView(foldSpacer()); // 选择器子步骤在弹窗里管，卡片无折叠箭头：同宽占位对齐徽章列
         head.addView(dia);
 
         LinearLayout body = new LinearLayout(this);
@@ -1649,7 +2309,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
         String chooseDef = getString(R.string.macro_group_choose_title) + " · "
                 + getString(R.string.macro_group_step_count, sub == null ? 0 : sub.length());
         body.addView(smallText(customName(st).isEmpty() ? chooseDef : customName(st),
-                Night.ink(this), 14f, v -> openStepNameDialog(st, persist)));
+                Night.ink(this), 14f, titleClick(st, persist)));
         if (!customName(st).isEmpty()) {
             body.addView(smallText(chooseDef, Night.ter(this), 11f, null));
         }
@@ -1864,7 +2524,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
                 getString(R.string.macro_group_count_reset) + (replace && "reset".equals(curOp) ? "  ✓" : "")
         };
         new AlertDialog.Builder(this)
-                .setTitle(replace ? R.string.macro_group_counter_edit : R.string.macro_group_add_counter)
+                .setTitle(replace ? R.string.macro_group_counter_edit : R.string.macro_group_pick_counter_title)
                 .setItems(opts, (d, w) -> {
                     JSONObject st = new JSONObject();
                     putSafe(st, "type", "counter");

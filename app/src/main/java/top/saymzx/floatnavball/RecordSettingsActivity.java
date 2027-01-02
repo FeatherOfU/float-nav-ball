@@ -121,12 +121,11 @@ public class RecordSettingsActivity extends AppCompatActivity {
 
     /** 选中态：填充主色+白字；未选：透明填充+正常字色。 */
     private void applySelected(MaterialButton b, boolean selected) {
+        // 选中态用深浅适配色：primary 深色下是浅底，跟胶囊统一不了
         android.content.res.ColorStateList bg = android.content.res.ColorStateList.valueOf(
-                selected ? androidx.core.content.ContextCompat.getColor(this, R.color.primary)
-                         : android.graphics.Color.TRANSPARENT);
+                selected ? Night.selFill(this) : android.graphics.Color.TRANSPARENT);
         b.setBackgroundTintList(bg);
-        b.setTextColor(selected
-                ? androidx.core.content.ContextCompat.getColor(this, R.color.on_primary)
+        b.setTextColor(selected ? Night.selFillText(this)
                 : androidx.core.content.ContextCompat.getColor(this, R.color.text_primary));
         // 选中时去掉描边，未选时保留描边
         b.setStrokeColor(android.content.res.ColorStateList.valueOf(

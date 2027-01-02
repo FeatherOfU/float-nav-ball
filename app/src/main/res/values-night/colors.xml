@@ -2,6 +2,8 @@
 <resources>
     <!-- 夜间（跟随系统深色）：整体深灰黑，避免纯黑突兀 -->
     <color name="primary">#9AA6B5</color>
+    <color name="fab_slate">#333B47</color>
+    <color name="fab_text">#E8EAED</color>
     <color name="primary_dark">#7C8796</color>
     <color name="on_primary">#14171C</color>
     <color name="primary_container">#2A3038</color>

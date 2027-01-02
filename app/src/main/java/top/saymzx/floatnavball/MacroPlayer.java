@@ -596,6 +596,30 @@ public final class MacroPlayer {
             } else {
                 runSteps(fTarget, fTi, stack, playRootOnDone, 0, "", 1, fTarget.length());
             }
+        } else if ("countdown".equals(type)) {
+            // 倒计时步：倒数设定秒数（支持 0.几 小数），顶部气泡刷新，数完进下一步；
+            // 整秒显示整数、带小数显示一位小数（100ms 一跳）
+            final double secsD = Math.max(0.1, st.optDouble("secs", 3));
+            final long endAt = System.currentTimeMillis() + (long) (secsD * 1000);
+            final Runnable[] tickRef = new Runnable[1];
+            tickRef[0] = () -> {
+                if (!playing) return;
+                long rem = endAt - System.currentTimeMillis();
+                if (rem <= 0) {
+                    logEnd(ent, "ok", null);
+                    next.run();
+                    return;
+                }
+                if (svc != null) {
+                    try {
+                        svc.setMacroProgress(appCtx.getString(R.string.macro_countdown_progress,
+                                MacroFormat.fmtDur(rem / 1000.0)));
+                    } catch (Throwable ignored) {}
+                }
+                H.postDelayed(tickRef[0], 100);
+            };
+            tickRef[0].run();
+            return;
         } else if ("wait".equals(type)) {
             // v249：等待条件步——每 gap ms 轮询一次条件；满足回主线；
             // 重试次数用完（0=无限，永不用完）走子线，子线没配就跳过。

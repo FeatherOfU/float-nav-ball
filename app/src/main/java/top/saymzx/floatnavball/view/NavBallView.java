@@ -159,8 +159,9 @@ public class NavBallView extends View {
 
         // v152：阴影层挂帧顶（摇杆态也带阴影不闪）；窗已留 7dp 边距容纳扩散，不被裁
         if (shadowRing) {
-            fillPaint.setShadowLayer(dp(6f), 0f, dp(1f), 0x1F000000);
-            imagePaint.setShadowLayer(dp(6f), 0f, dp(1f), 0x1F000000);
+            // v286：阴影加重一档（浓度 12%→25%、模糊 7dp、下移 1.5dp），主人嫌太淡
+            fillPaint.setShadowLayer(dp(7f), 0f, dp(1.5f), 0x40000000);
+            imagePaint.setShadowLayer(dp(7f), 0f, dp(1.5f), 0x40000000);
         } else {
             // v153：关阴影必须清残留投影层（v152 删了清除逻辑致关了阴影还在，主人实机抓）
             fillPaint.setShadowLayer(0f, 0f, 0f, 0);
@@ -192,8 +193,10 @@ public class NavBallView extends View {
                 // 图片模式投影画不出来。先用 fillPaint（无 shader、带投影层）画同半径底圆投下阴影，
                 // 再叠图片圆盖住底圆填充，圈外只留投影。
                 if (shadowRing) {
+                    // 投影底圆缩 1dp 藏进图像里：半径同 r 时它的填充色会从图像圆裁的
+                    // AA 半透明边缘透出来，球缘成一圈细白边（自定义背景+开阴影实机抓）
                     fillPaint.setColor(fillColor);
-                    canvas.drawCircle(cx, cy, r, fillPaint);
+                    canvas.drawCircle(cx, cy, r - dp(1f), fillPaint);
                 }
                 imageOk = drawImage(canvas, bmp, cx, cy, r);
             }

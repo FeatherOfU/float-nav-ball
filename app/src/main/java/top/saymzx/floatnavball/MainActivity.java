@@ -146,10 +146,10 @@ public class MainActivity extends AppCompatActivity {
     private void setToggleButtonState(MaterialButton b, boolean selected) {
         int gray = androidx.core.content.ContextCompat.getColor(this, R.color.text_secondary);
         if (selected) {
-            b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
-                    androidx.core.content.ContextCompat.getColor(this, R.color.primary)));
+            // 深色模式换深石板灰底+灰白字：浅色底+白字在深色下太晃
+            b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Night.selFill(this)));
             b.setStrokeWidth(0);
-            b.setTextColor(0xFFFFFFFF);
+            b.setTextColor(Night.selFillText(this));
         } else {
             b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
                     android.graphics.Color.TRANSPARENT));

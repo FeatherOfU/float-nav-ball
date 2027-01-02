@@ -57,7 +57,7 @@ public final class ClipboardPhraseMenu {
     /** 按外观设置给弹窗着背景：自定义图用 ImageBackgroundDrawable；纯色用 effectiveColorIndex（跟随系统暗色）。返回前景文字色。 */
     private static int applyBackground(Context ctx, View panel) {
         // v156 阴影开关：elevation 跟背景形状 outline 走（窗全屏画布富余）
-        panel.setElevation(Prefs.getBoolPref(ctx, Prefs.KEY_CLIP_SHADOW) ? dp(ctx, 6) : 0);
+        panel.setElevation(Prefs.getBoolPref(ctx, Prefs.KEY_CLIP_SHADOW) ? dp(ctx, 8) : 0);
         int eff = Prefs.effectiveColorIndex(ctx, Prefs.getClipColorIndex(ctx));
         int fallback = Prefs.paletteColorArgb(eff);
         boolean light = Prefs.isLightPalette(eff);
@@ -88,7 +88,7 @@ public final class ClipboardPhraseMenu {
 
     /** v156 阴影开关实时生效：当前打开的弹窗（菜单/编辑）更新 elevation。 */
     public static void refreshShadow(Context ctx) {
-        float e = Prefs.getBoolPref(ctx, Prefs.KEY_CLIP_SHADOW) ? dp(ctx, 6) : 0;
+        float e = Prefs.getBoolPref(ctx, Prefs.KEY_CLIP_SHADOW) ? dp(ctx, 8) : 0;
         if (menuPanel != null) menuPanel.setElevation(e);
         if (editorPanel != null) editorPanel.setElevation(e);
     }

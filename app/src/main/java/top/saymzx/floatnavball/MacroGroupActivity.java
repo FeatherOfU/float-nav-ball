@@ -47,7 +47,7 @@ public class MacroGroupActivity extends AppCompatActivity {
         android.widget.ImageView fab = findViewById(R.id.btnGroupImportFab);
         fab.setImageDrawable(androidx.core.content.ContextCompat.getDrawable(this, IconSet.resolve(this, "import")));
         fab.setColorFilter(0xFFFFFFFF);
-        fab.setBackground(roundBg(0xFF56606E, 28, 0));
+        fab.setBackground(roundBg(Night.selFill(this), 28, 0));
         fab.setOnClickListener(v -> startImport());
     }
 
@@ -138,14 +138,14 @@ public class MacroGroupActivity extends AppCompatActivity {
         cnt.setTextColor(0xFF1C1E23);
         bar.addView(cnt, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView all = barBtn(getString(R.string.macro_select_all), 0xFF56606E);
+        TextView all = barBtn(getString(R.string.macro_select_all), Night.slateText(this));
         all.setOnClickListener(v -> {
             for (JSONObject g : list) selected.add(g.optString("id"));
             refresh();
         });
         bar.addView(all);
 
-        TextView exp = barBtn(getString(R.string.macro_export), 0xFF56606E);
+        TextView exp = barBtn(getString(R.string.macro_export), Night.slateText(this));
         exp.setOnClickListener(v -> exportSelected());
         bar.addView(exp);
 
@@ -196,7 +196,8 @@ public class MacroGroupActivity extends AppCompatActivity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(14), dp(14), dp(10), dp(14));
-        box.setBackground(roundBg(sel ? 0xFFE3E7EC : 0xFFFFFFFF, 18, sel ? 0xFF56606E : 0xFFE9EBEF));
+        box.setBackground(roundBg(sel ? Night.sel(this) : Night.card(this), 18,
+                sel ? Night.slateText(this) : Night.line(this)));
         LinearLayout.LayoutParams boxLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         SoftShadowFrameLayout wrap = shadowWrap(box);
@@ -233,7 +234,7 @@ public class MacroGroupActivity extends AppCompatActivity {
             TextView chk = new TextView(this);
             chk.setText(sel ? "✓" : "○");
             chk.setTextSize(18f);
-            chk.setTextColor(0xFF56606E);
+            chk.setTextColor(Night.slateText(this));
             chk.setPadding(dp(10), dp(4), dp(10), dp(4));
             top.addView(chk);
         } else {

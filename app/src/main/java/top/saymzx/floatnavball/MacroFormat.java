@@ -86,6 +86,24 @@ public final class MacroFormat {
     }
 
     /** 步骤名（回放气泡 / 运行日志用）：宏：xxx / 动作：xxx / 组合：xxx / 重复执行 ×3 / 判断 · … */
+    /** 秒数显示：整数值显整数，带小数显一位小数（0.5 显「0.5」）。 */
+    public static String secsNum(double d) {
+        if (d == Math.floor(d)) return String.valueOf((long) d);
+        return String.format(java.util.Locale.getDefault(), "%.1f", d);
+    }
+
+    /** 时长显示：省略零值高单位，如 3661 → 「1小时1分1秒」、61 → 「1分1秒」、0.5 → 「0.5秒」。 */
+    public static String fmtDur(double t) {
+        long h = (long) (t / 3600);
+        long m = (long) ((t % 3600) / 60);
+        double s = t - h * 3600 - m * 60;
+        StringBuilder sb = new StringBuilder();
+        if (h > 0) sb.append(h).append("小时");
+        if (m > 0) sb.append(m).append("分");
+        if (s > 0 || sb.length() == 0) sb.append(secsNum(s)).append("秒");
+        return sb.toString();
+    }
+
     public static String stepLabel(Context ctx, JSONObject st) {
         String type = st.optString("type", "macro");
         try {
@@ -152,6 +170,10 @@ public final class MacroFormat {
                 return ctx.getString(R.string.macro_group_wait_title) + " · "
                         + cond(ctx, st.optJSONObject("cond"))
                         + " · 轮询" + st.optInt("gap", 500) + "ms · 重试" + (r <= 0 ? "无限" : r + "次");
+            }
+            if ("countdown".equals(type)) {
+                return ctx.getString(R.string.macro_group_countdown_title)
+                        + " · " + fmtDur(st.optDouble("secs", 3));
             }
             JSONObject m = MacroStore.get(ctx, st.optString("macro", ""));
             return ctx.getString(R.string.macro_group_step_macro,

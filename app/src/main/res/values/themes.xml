@@ -11,6 +11,30 @@
         <item name="android:statusBarColor">@color/background</item>
         <item name="android:windowLightStatusBar">@bool/light_status_bar</item>
         <item name="android:navigationBarColor">@color/background</item>
+        <!-- 平台 AlertDialog 统一圆角窗（操作录制等全部弹窗一次覆盖） -->
+        <item name="android:alertDialogTheme">@style/RoundDialog</item>
+        <!-- 填充按钮默认样式钉死 app 石板色对：默认跟 colorPrimary 走，深色下会翻成浅底深字 -->
+        <item name="materialButtonStyle">@style/FabSlateButton</item>
+    </style>
+
+    <style name="FabSlateButton" parent="Widget.Material3.Button">
+        <item name="backgroundTint">@color/fab_slate</item>
+        <item name="android:textColor">@color/fab_text</item>
+    </style>
+
+    <style name="RoundDialog" parent="@android:style/Theme.DeviceDefault.Light.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog_round_bg</item>
+        <!-- 按钮/单选等着色收回 app 主色：ColorOS dialog 的 accent 不带字色，得盖按钮样式 -->
+        <item name="android:colorAccent">@color/primary</item>
+        <item name="android:colorPrimary">@color/primary</item>
+        <item name="android:buttonBarPositiveButtonStyle">@style/RoundDialogBtn</item>
+        <item name="android:buttonBarNegativeButtonStyle">@style/RoundDialogBtn</item>
+        <item name="android:buttonBarNeutralButtonStyle">@style/RoundDialogBtn</item>
+    </style>
+
+    <!-- dialog 按钮文字色显式指定：平台按钮样式自带死颜色，accent 管不到它 -->
+    <style name="RoundDialogBtn" parent="@android:style/Widget.DeviceDefault.Button.Borderless">
+        <item name="android:textColor">@color/primary</item>
     </style>
 
     <!-- 卡片标题：稍大、加粗、紧凑字距，建立清晰层级 -->

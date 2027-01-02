@@ -37,7 +37,7 @@ public class MacroFavoritesActivity extends AppCompatActivity {
         android.widget.ImageView add = findViewById(R.id.btnFavAdd);
         add.setImageDrawable(androidx.core.content.ContextCompat.getDrawable(this, IconSet.resolve(this, "add")));
         add.setColorFilter(0xFFFFFFFF);
-        add.setBackground(roundBg(0xFF56606E, 28, 0));
+        add.setBackground(roundBg(Night.selFill(this), 28, 0));
         add.setOnClickListener(v -> openAddPicker());
         refresh();
     }
@@ -79,7 +79,7 @@ public class MacroFavoritesActivity extends AppCompatActivity {
         badge.setTextSize(15f);
         badge.setTextColor(0xFFFFFFFF);
         badge.setGravity(Gravity.CENTER);
-        badge.setBackground(roundBg(g ? 0xFF2E8B6B : 0xFF56606E, 9, 0));
+        badge.setBackground(roundBg(g ? 0xFF2E8B6B : Night.selFill(this), 9, 0));
         badge.setLayoutParams(new LinearLayout.LayoutParams(dp(30), dp(30)));
         row.addView(badge);
 
@@ -154,7 +154,7 @@ public class MacroFavoritesActivity extends AppCompatActivity {
             Toast.makeText(this, R.string.macro_none, Toast.LENGTH_SHORT).show();
             return;
         }
-        new AlertDialog.Builder(this).setTitle(R.string.macro_fav_add)
+        androidx.appcompat.app.AlertDialog favDlg = new AlertDialog.Builder(this).setTitle(R.string.macro_fav_add)
                 .setItems(labels.toArray(new String[0]), (d, w) -> {
                     String[] p = picks.get(w);
                     MacroFavs.add(this, p[0], p[1]);
@@ -162,7 +162,9 @@ public class MacroFavoritesActivity extends AppCompatActivity {
                     refresh();
                 })
                 .setNegativeButton(R.string.macro_cancel, null)
-                .show();
+                .create();
+        WorkbenchPresetEditDialog.roundWindow(favDlg); // 圆角窗
+        favDlg.show();
     }
 
     private GradientDrawable roundBg(int color, float radiusDp, int strokeColor) {

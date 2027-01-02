@@ -84,7 +84,7 @@ public class MacroActivity extends AppCompatActivity {
         pageMacro = findViewById(R.id.macroList);
         pageGroup = findViewById(R.id.macroListGroup);
         tabPill = findViewById(R.id.tabPill);
-        tabPill.setBackground(roundBg(0xFF56606E, 13, 0));
+        tabPill.setBackground(roundBg(Night.selFill(this), 13, 0));
         // v204 修：post 会赶在首布局前跑、宽 0 直接放弃；改全局布局监听，拿到宽度才设页宽并摘监听
         pagerHost.getViewTreeObserver().addOnGlobalLayoutListener(
                 new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
@@ -101,7 +101,7 @@ public class MacroActivity extends AppCompatActivity {
         android.widget.ImageView plus = findViewById(R.id.btnMacroPlus);
         plus.setImageDrawable(androidx.core.content.ContextCompat.getDrawable(this, IconSet.resolve(this, "add")));
         plus.setColorFilter(0xFFFFFFFF);
-        plus.setBackground(circleBg(0xFF56606E, 64));
+        plus.setBackground(circleBg(Night.selFill(this), 64));
         plus.setOnClickListener(v -> {
             if (groupMode) startActivity(new Intent(this, MacroGroupEditActivity.class));
             else startRecord();
@@ -388,7 +388,7 @@ public class MacroActivity extends AppCompatActivity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(14), dp(14), dp(10), dp(14));
-        box.setBackground(roundBg(sel ? Night.sel(this) : Night.card(this), 18, sel ? 0xFF56606E : Night.line(this)));
+        box.setBackground(roundBg(sel ? Night.sel(this) : Night.card(this), 18, sel ? Night.slateText(this) : Night.line(this)));
         LinearLayout.LayoutParams boxLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         SoftShadowFrameLayout wrap = shadowWrap(box);
@@ -986,7 +986,7 @@ public class MacroActivity extends AppCompatActivity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(14), dp(14), dp(10), dp(14));
-        box.setBackground(roundBg(sel ? Night.sel(this) : Night.card(this), 18, sel ? 0xFF56606E : Night.line(this)));
+        box.setBackground(roundBg(sel ? Night.sel(this) : Night.card(this), 18, sel ? Night.slateText(this) : Night.line(this)));
         SoftShadowFrameLayout wrap = shadowWrap(box);
         ((LinearLayout.LayoutParams) wrap.getLayoutParams())
                 .setMargins(-dp(10), -dp(10), -dp(10), dp(2));

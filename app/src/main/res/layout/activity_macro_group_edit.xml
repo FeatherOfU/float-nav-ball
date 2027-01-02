@@ -59,6 +59,7 @@
             </LinearLayout>
 
             <LinearLayout
+                android:id="@+id/stepsTitleRow"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
@@ -88,6 +89,19 @@
                     android:paddingBottom="6dp" />
             </LinearLayout>
 
+            <!-- 长按多选操作条：选择模式下替换「步骤（从上到下执行）」行 -->
+            <LinearLayout
+                android:id="@+id/selBar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:visibility="gone"
+                android:paddingStart="4dp"
+                android:paddingEnd="4dp"
+                android:paddingTop="8dp"
+                android:paddingBottom="8dp" />
+
             <LinearLayout
                 android:id="@+id/groupSteps"
                 android:layout_width="match_parent"
@@ -105,7 +119,9 @@
         android:layout_marginEnd="16dp"
         android:layout_marginBottom="20dp"
         android:text="@string/macro_group_add_step"
+        android:textColor="@color/fab_text"
         android:textSize="15sp"
+        app:backgroundTint="@color/fab_slate"
         app:cornerRadius="25dp"
         xmlns:app="http://schemas.android.com/apk/res-auto" />
 </FrameLayout>

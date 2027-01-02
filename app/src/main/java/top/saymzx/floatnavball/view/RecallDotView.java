@@ -25,6 +25,7 @@ public class RecallDotView extends View {
     private float sizeDp = 12f;
     private int mode = Prefs.MODE_SOLID;
     private String imagePath;
+    private boolean shadowOn = false;
 
     public RecallDotView(Context context) { super(context); }
     public RecallDotView(Context context, AttributeSet attrs) { super(context, attrs); }
@@ -39,25 +40,11 @@ public class RecallDotView extends View {
     public void setMode(int mode) { this.mode = mode; invalidate(); }
     public void setImagePath(String path) { this.imagePath = path; invalidate(); }
 
-    /** v156 阴影：outline 圆 = 点圆 + 系统 elevation 投影。窗本是大隐形触摸区，
-     *  画布富余、零新增死区（背景 oval 会跟窗走不对，故用 outline provider）。 */
+    /** v156 阴影开关；v289 改手动 shadow layer：系统 elevation 投影不跟点透明度淡出，
+     *  低透明时点几乎看不见只剩灰光圈；手动层浓度随 dotAlpha 缩放，点和阴影同进退。 */
     public void setShadowElevation(boolean on) {
-        if (on) {
-            setOutlineProvider(new ViewOutlineProvider() {
-                @Override
-                public void getOutline(View v, Outline out) {
-                    float w = v.getWidth(), h = v.getHeight();
-                    float r = Math.max(dp(2f), dp(sizeDp / 2f));
-                    out.setOval((int) (w / 2f - r), (int) (h / 2f - r),
-                            (int) (w / 2f + r), (int) (h / 2f + r));
-                }
-            });
-            setClipToOutline(false);
-            setElevation(dp(4));
-        } else {
-            setOutlineProvider(ViewOutlineProvider.BACKGROUND);
-            setElevation(0f);
-        }
+        if (shadowOn == on) return;
+        shadowOn = on;
         invalidate();
     }
 
@@ -69,6 +56,16 @@ public class RecallDotView extends View {
         float cx = w / 2f, cy = h / 2f;
         float r = Math.max(dp(2f), dp(sizeDp / 2f));
         int alpha = Math.max(0, Math.min(255, (int) (dotAlpha * 255)));
+        // 手动阴影层：浓度随点透明度缩放（点淡阴影也淡），严格点形
+        if (shadowOn) {
+            float f = Math.min(1f, dotAlpha / 0.6f);
+            int sa = (int) (0x40 * f) << 24;
+            dotPaint.setShadowLayer(dp(5f), 0f, dp(1f), sa);
+            imagePaint.setShadowLayer(dp(5f), 0f, dp(1f), sa);
+        } else {
+            dotPaint.setShadowLayer(0f, 0f, 0f, 0);
+            imagePaint.setShadowLayer(0f, 0f, 0f, 0);
+        }
 
         boolean imageOk = false;
         if (mode == Prefs.MODE_IMAGE) {

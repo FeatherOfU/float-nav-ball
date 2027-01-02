@@ -37,4 +37,8 @@ public final class Night {
     public static int slate(Context c) { return 0xFF56606E; }
     /** 石板色文字（多选条动作字等）：浅=深石板 / 夜=亮石板灰 */
     public static int slateText(Context c) { return on(c) ? 0xFF9AA6B5 : 0xFF56606E; }
+    /** 选中胶囊底：浅=石板灰照旧 / 夜=深石板灰（浅色底+白字在深色模式太晃） */
+    public static int selFill(Context c) { return on(c) ? 0xFF39414D : 0xFF56606E; }
+    /** 选中胶囊字：浅=白 / 夜=灰白 */
+    public static int selFillText(Context c) { return on(c) ? 0xFFE8EAED : 0xFFFFFFFF; }
 }

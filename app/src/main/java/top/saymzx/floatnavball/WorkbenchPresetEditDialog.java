@@ -427,7 +427,7 @@ public final class WorkbenchPresetEditDialog {
     }
 
     /** 弹窗圆角窗（跟设置页卡片 18dp 圆角同档）；WorkbenchPickDialog 等共用。 */
-    public static void roundWindow(AlertDialog dlg) {
+    public static void roundWindow(android.app.Dialog dlg) {
         try {
             android.view.Window w = dlg.getWindow();
             if (w != null) {

@@ -1108,10 +1108,11 @@ public class FloatBallService extends Service
     public void refreshComponentShadows() {
         android.util.Log.i("FNBDBG", "refreshComponentShadows");
         if (menuOpen && menuPanel != null) {
-            menuPanel.setElevation(Prefs.getBoolPref(this, Prefs.KEY_MENU_SHADOW) ? dp(6) : 0);
+            menuPanel.setElevation(Prefs.getBoolPref(this, Prefs.KEY_MENU_SHADOW) ? dp(8) : 0);
         }
         if (strip != null && panelOpen) {
-            strip.setElevation(Prefs.getBoolPref(this, Prefs.KEY_PANEL_SHADOW) ? dp(6) : 0);
+            // v290：阴影再重一档要悬浮感
+            strip.setElevation(Prefs.getBoolPref(this, Prefs.KEY_PANEL_SHADOW) ? dp(20) : 0);
         }
         if (recallDotView != null) {
             recallDotView.setShadowElevation(Prefs.getBoolPref(this, Prefs.KEY_RECALL_SHADOW));
@@ -3084,7 +3085,10 @@ public class FloatBallService extends Service
     }
 
     private void showRecallDot() {
-        float recallSize = dp(RECALL_SIZE_DP);
+        // 触摸区 = max(固定值, 点径+四周各 10dp 余量)：给 elevation 阴影留画布，
+        // 否则点尺寸调最大时 outline 圆顶到视图边、阴影被窗整圈裁掉（v288 实机抓）
+        float recallSize = Math.max(dp(RECALL_SIZE_DP),
+                dp(Prefs.getRecallSizeDp(this) + 20f));
         float rx = Math.max(dp(4), Math.min(curBallX + ballSizePx / 2f - recallSize / 2f,
                 screenW - recallSize - dp(4)));
         float ry = screenH - recallSize - dp(6);
@@ -3231,7 +3235,7 @@ public class FloatBallService extends Service
         menuBg.setCornerRadius(dp(16));
         menuPanel.setBackground(menuBg);
         menuPanel.setPadding((int) dp(8), (int) dp(10), (int) dp(8), (int) dp(10));
-        menuPanel.setElevation(Prefs.getBoolPref(this, Prefs.KEY_MENU_SHADOW) ? dp(6) : 0); // v156 开关化
+        menuPanel.setElevation(Prefs.getBoolPref(this, Prefs.KEY_MENU_SHADOW) ? dp(8) : 0); // v156 开关化
         menuLabelViews.clear();
         menuIconViews.clear();
 
@@ -3337,7 +3341,7 @@ public class FloatBallService extends Service
         }
         if (menuPanel != null) {
             // v157 修：applyMenuStyle 每次跑会覆盖开关值，此处也开关化（v156 漏改这处致菜单开关无效）
-            menuPanel.setElevation(Prefs.getBoolPref(this, Prefs.KEY_MENU_SHADOW) ? dp(6) : 0);
+            menuPanel.setElevation(Prefs.getBoolPref(this, Prefs.KEY_MENU_SHADOW) ? dp(8) : 0);
             // View alpha 承载整体透明度：纯色/图片模式都生效，且是实际生效的通道
             menuPanel.setAlpha(Prefs.getMenuAlpha(this));
         }
@@ -3636,6 +3640,16 @@ public class FloatBallService extends Service
             if (panelEditMode) exitPanelEditMode(); // 编辑态点空白=完成编辑，不关面板
             else closeSidePanel();
         });
+        // 返回键跟点空白同语义：编辑态先退编辑，再按关面板
+        panelContainer.setOnKeyListener((v, keyCode, event) -> {
+            if (keyCode == android.view.KeyEvent.KEYCODE_BACK
+                    && event.getAction() == android.view.KeyEvent.ACTION_UP) {
+                if (panelEditMode) exitPanelEditMode();
+                else closeSidePanel();
+                return true;
+            }
+            return false;
+        });
 
         strip = new LinearLayout(this);
         strip.setOrientation(LinearLayout.VERTICAL);
@@ -3736,20 +3750,26 @@ public class FloatBallService extends Service
         panelStripLp = slp;
         panelContainer.addView(strip, slp);
 
+        // 面板要可聚焦才收得到返回键（NOT_FOCUSABLE 的窗收不到键事件）
         panelParams = new WindowManager.LayoutParams(
                 screenW, screenH, overlayType(),
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                0,
                 PixelFormat.TRANSLUCENT);
         panelParams.gravity = Gravity.TOP | Gravity.START;
         panelParams.x = 0;
         panelParams.y = 0;
         applyFullDisplay(panelParams);
         windowManager.addView(panelContainer, panelParams);
+        // 容器自聚焦：键事件才派发到它的 OnKeyListener（BACK 关面板/退编辑）
+        panelContainer.setFocusable(true);
+        panelContainer.setFocusableInTouchMode(true);
+        panelContainer.requestFocus();
         panelOpen = true;
 
         // 从右缘滑入：透明度直接设定（不进动画，避免拖动时被旧目标拽回），动画只做位移
             strip.setAlpha(Prefs.getPanelAlpha(this));
-            strip.setElevation(Prefs.getBoolPref(this, Prefs.KEY_PANEL_SHADOW) ? dp(6) : 0); // v156 阴影开关
+            // v290：阴影再重一档要悬浮感；v156 阴影开关
+            strip.setElevation(Prefs.getBoolPref(this, Prefs.KEY_PANEL_SHADOW) ? dp(20) : 0);
             if (noAnim) {
             strip.setTranslationX(0f);
         } else {
@@ -3860,14 +3880,44 @@ public class FloatBallService extends Service
         return row;
     }
 
-    /** 面板固定入口行：分屏工作台（v245 换回窄图标：跟应用行同构的 recents 图标；宽图标单列下会被裁）。 */
+    /** 面板固定入口行：分屏工作台（v291：双列模式用 v158  era 的宽图标行；
+     *  单列用跟应用行同构的 recents 窄图标（宽图标单列下会被裁，v245 拍板））。 */
     private View makeWorkbenchRow() {
+        if (panelCols >= 2) return makeWorkbenchWideRow();
         return makePanelRowBase(
                 androidx.core.content.ContextCompat.getDrawable(this, IconSet.resolve(this, "recents")),
                 () -> {
                     closeSidePanel();
                     showWorkbenchPicker();
                 }, true, 1f);
+    }
+
+    /** 宽图标入口行（v158 骨架，v291 双列模式恢复）：48×24 向量宽图标放 64×32dp 盒，随面板底色反色。 */
+    private View makeWorkbenchWideRow() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setGravity(Gravity.CENTER);
+        int pad = (int) dp(2 * panelScale); // 双列格窄，内边距收小
+        row.setPadding(pad, pad, pad, pad);
+        GradientDrawable itemBg = new GradientDrawable();
+        itemBg.setColor(0x00000000);
+        itemBg.setCornerRadius(dp(12 * panelScale));
+        row.setBackground(itemBg); // 按压高亮直接改这个 drawable 的颜色
+
+        ImageView iconView = new ImageView(this);
+        iconView.setImageDrawable(androidx.core.content.ContextCompat.getDrawable(
+                this, IconSet.resolve(this, "workbench")));
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                (int) dp(64 * panelScale), (int) dp(32 * panelScale));
+        row.addView(iconView, ilp);
+        quickIconViews.add(iconView); // 宽图标随面板底色反色（同 tint 行）
+
+        row.setOnClickListener(v -> {
+            closeSidePanel();
+            showWorkbenchPicker();
+        });
+        attachPressHighlight(row, itemBg, true);
+        return row;
     }
 
     /**
@@ -4323,11 +4373,8 @@ public class FloatBallService extends Service
             addRow.setTag("add");
             addRowToAppCol(addRow, -1, true);
         } else {
-            // 实验室开关开时：应用列顶部放固定入口「分屏工作台」：纯图标、独占一行、居中
+            // 实验室开关开时：应用列下方放固定入口「分屏工作台」（v291 从顶部移到应用下面）：纯图标、独占一行、居中
             // （spanAll 行在双列网格跨满整行，单列本来就整行；行内 gravity 居中）
-            if (Prefs.isWorkbenchEntryEnabled(this)) {
-                addRowToAppCol(makeWorkbenchRow(), -1, true);
-            }
             for (AppListCache.Entry e : ordered) {
                 View row = makePanelAppRow(e.pkg, e.cls);
                 addRowToAppCol(row, row.getHeight(), false);
@@ -4336,6 +4383,9 @@ public class FloatBallService extends Service
                 }
             }
             pendingAddPkg = null;
+            if (Prefs.isWorkbenchEntryEnabled(this)) {
+                addRowToAppCol(makeWorkbenchRow(), -1, true);
+            }
             // 普通态末尾「编辑」入口（不关面板，直接进入编辑态）
             View editRow = makePanelRowNoClose(IconSet.resolve(this, "edit"),
                     this::enterPanelEditMode, panelEditIconScale());

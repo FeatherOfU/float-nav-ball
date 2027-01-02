@@ -195,7 +195,7 @@ public class MacroStrokeEditActivity extends AppCompatActivity {
         addPtBtn.setText(R.string.macro_stroke_add_point);
         addPtBtn.setTextSize(13f);
         addPtBtn.setTextColor(Color.WHITE);
-        addPtBtn.setBackground(fill(0xFF56606E));
+        addPtBtn.setBackground(fill(Night.selFill(this)));
         addPtBtn.setPadding(dp(12), dp(6), dp(12), dp(6));
         addPtBtn.setVisibility(View.GONE);
         addPtBtn.setOnClickListener(v -> cv.addPointAtPreview());
@@ -260,11 +260,13 @@ public class MacroStrokeEditActivity extends AppCompatActivity {
     }
 
     private void showHelpDialog() {
-        new androidx.appcompat.app.AlertDialog.Builder(this)
+        androidx.appcompat.app.AlertDialog dlg = new androidx.appcompat.app.AlertDialog.Builder(this)
                 .setTitle(R.string.macro_help_link)
                 .setMessage(getString(R.string.macro_stroke_hint) + "\n" + hintInfo())
                 .setPositiveButton(R.string.macro_ok, null)
-                .show();
+                .create();
+        WorkbenchPresetEditDialog.roundWindow(dlg); // 圆角窗
+        dlg.show();
     }
 
     /** 基准信息：宏存的 w/h vs 当前屏 vs 触点归一范围，排查位置用。 */
@@ -339,12 +341,14 @@ public class MacroStrokeEditActivity extends AppCompatActivity {
     /** v223：没保存就退出要弹提示问是否保存；保存只认顶栏「保存」键。 */
     @Override public void onBackPressed() {
         if (dirty) {
-            new androidx.appcompat.app.AlertDialog.Builder(this)
+            androidx.appcompat.app.AlertDialog unsaved = new androidx.appcompat.app.AlertDialog.Builder(this)
                     .setTitle(R.string.macro_stroke_unsaved)
                     .setPositiveButton(R.string.macro_stroke_save_exit, (d, w) -> { dirty = false; saveAndFinish(); })
                     .setNegativeButton(R.string.macro_stroke_drop_exit, (d, w) -> finish())
                     .setNeutralButton(R.string.macro_cancel, null)
-                    .show();
+                    .create();
+            WorkbenchPresetEditDialog.roundWindow(unsaved); // 圆角窗
+            unsaved.show();
             return;
         }
         finish();
@@ -1109,10 +1113,10 @@ public class MacroStrokeEditActivity extends AppCompatActivity {
     }
 
     private void styleChip(TextView tv, int style) {
-        android.graphics.drawable.GradientDrawable g = fill(style == 1 ? 0xFF56606E : style == 2 ? Night.sel(this) : Night.card(this));
-        if (style != 1) g.setStroke(dp(1), style == 2 ? 0xFF56606E : Night.edge(this));
+        android.graphics.drawable.GradientDrawable g = fill(style == 1 ? Night.selFill(this) : style == 2 ? Night.sel(this) : Night.card(this));
+        if (style != 1) g.setStroke(dp(1), style == 2 ? Night.slateText(this) : Night.edge(this));
         tv.setBackground(g);
-        tv.setTextColor(style == 1 ? Color.WHITE : style == 2 ? Night.ink(this) : Night.slateText(this));
+        tv.setTextColor(style == 1 ? Night.selFillText(this) : style == 2 ? Night.ink(this) : Night.slateText(this));
     }
 
     /** 圆角胶囊底，半径 16dp≈全圆角。 */
