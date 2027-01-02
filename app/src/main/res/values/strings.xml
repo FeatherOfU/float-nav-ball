@@ -3,6 +3,7 @@
     <string name="app_name">悬浮导航球</string>
     <!-- 共存包桌面名（共存构建时 manifestPlaceholders appLabel 换用本串，构建完恢复） -->
     <string name="app_name_coexist">悬浮球·共存</string>
+    <string name="app_name_coexist2">悬浮球·共存2</string>
 
     <!-- 菜单动作 -->
     <string name="action_back">返回</string>
@@ -44,6 +45,14 @@
     <string name="notif_text">点按悬浮球快速导航</string>
     <string name="notif_show_ball">重新显示悬浮球</string>
     <string name="notif_hide_ball">隐藏悬浮球</string>
+    <string name="about_update_checking">检测中…</string>
+    <string name="about_update_check_fail">检查更新失败，请稍后重试</string>
+    <string name="about_mirror">下载镜像</string>
+    <string name="about_mirror_direct">直连</string>
+    <string name="about_mirror_title">下载镜像前缀</string>
+    <string name="about_mirror_hint">留空=直连 GitHub；可填镜像前缀，如 https://gh-proxy.com/</string>
+    <string name="about_dl_browser_fail">打开浏览器失败</string>
+    <string name="about_dl_probing">正在探测下载源…</string>
 
     <!-- 主界面 -->
     <string name="app_subtitle">替代全面屏手势 · 返回 / 主页 / 多任务 / 通知栏</string>

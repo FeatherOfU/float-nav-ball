@@ -10,8 +10,8 @@ android {
         applicationId "top.saymzx.floatnavball"
         minSdk 24
         targetSdk 34
-        versionCode 24
-        versionName "1.9.0"
+        versionCode 25
+        versionName "1.9.1"
         manifestPlaceholders = [appLabel: "@string/app_name"]
         // v215：ML Kit OCR 原生引擎四 ABI 都带 .so（x86 系占 22MB）；机群全 ARM，裁掉 x86/x86_64
         ndk {

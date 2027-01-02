@@ -830,6 +830,20 @@ public final class Prefs {
         get(ctx).edit().putFloat(KEY_EDGE_ALPHA, clamp(alpha, MIN_EDGE_ALPHA, MAX_ALPHA)).apply();
     }
 
+    // ---- 下载镜像前缀（v294）：更新包下载 URL 前拼此前缀；空 = 直连 GitHub ----
+    public static final String KEY_DL_MIRROR_PREFIX = "dl_mirror_prefix";
+
+    public static String getDlMirrorPrefix(Context ctx) {
+        String p = get(ctx).getString(KEY_DL_MIRROR_PREFIX, "");
+        return p == null ? "" : p.trim();
+    }
+
+    public static void setDlMirrorPrefix(Context ctx, String prefix) {
+        get(ctx).edit().putString(KEY_DL_MIRROR_PREFIX, prefix == null ? "" : prefix.trim()).apply();
+    }
+
+
+
     public static final String KEY_POS_RATIO_X = "ball_pos_rx";
     public static final String KEY_POS_RATIO_Y = "ball_pos_ry";
     public static final String KEY_POS_SCREEN_W = "ball_pos_screen_w";

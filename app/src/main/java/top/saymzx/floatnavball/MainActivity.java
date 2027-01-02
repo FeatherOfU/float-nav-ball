@@ -315,7 +315,8 @@ public class MainActivity extends AppCompatActivity {
         binding.aboutSubtitle.setText(getString(R.string.about_subtitle_latest, version));
         binding.rowAbout.setOnClickListener(v ->
                 startActivity(new Intent(this, AboutActivity.class)));
-        UpdateChecker.check(version, (tag, hasUpdate, apkUrl) -> {
+        // v300：回调加 error 参数；主页副标题失败不提示（保持旧行为），只关于页 toast 原因
+        UpdateChecker.check(version, (tag, hasUpdate, apkUrl, err) -> {
             if (hasUpdate) {
                 binding.aboutSubtitle.setText(
                         getString(R.string.about_subtitle_update, version, tag));
