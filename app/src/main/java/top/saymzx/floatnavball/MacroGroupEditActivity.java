@@ -40,6 +40,8 @@ public class MacroGroupEditActivity extends AppCompatActivity {
     private static final int C_COUNT = 0xFF8A5A2A;
     private static final int C_CHOOSE = 0xFFB0486A;
     private static final int C_JUMP = 0xFF4F5BC4;
+    private static final int C_NOTIFY = 0xFF00897B;
+    private static final int C_SWITCH = 0xFF607D8B;
     private static final int REQ_IMAGE_CAPTURE = 320;
     /** v175：裁切页回传时正在编辑的条件步骤。 */
     private JSONObject pendingCondStep;
@@ -235,7 +237,8 @@ public class MacroGroupEditActivity extends AppCompatActivity {
     /** 特殊步骤可起名：点标题改名；改名后原类型名+参数降为小字。 */
     private static boolean renameable(String type) {
         return "repeat".equals(type) || "cond".equals(type) || "choose".equals(type)
-                || "jump".equals(type) || "counter".equals(type);
+                || isRunCtl(type) || "counter".equals(type) || "notify".equals(type)
+                || "wait".equals(type) || "switch".equals(type);
     }
 
     private String customName(JSONObject st) {
@@ -253,8 +256,29 @@ public class MacroGroupEditActivity extends AppCompatActivity {
         }
         if ("cond".equals(type)) return condDesc(st);
         if ("choose".equals(type)) return getString(R.string.macro_group_choose_title);
-        if ("jump".equals(type)) {
-            return getString(R.string.macro_group_jump_title) + " · 等 " + st.optInt("gap", 300) + "ms";
+        if (isRunCtl(type)) {
+            String m = runCtlMode(st);
+            String base = getString(R.string.macro_group_runctl_title);
+            if ("stop".equals(m)) return base + " · " + getString(R.string.macro_group_runctl_stop);
+            if ("restart".equals(m)) return base + " · " + getString(R.string.macro_group_runctl_restart);
+            return base + " · " + getString(R.string.macro_group_jump_title)
+                    + " · 等 " + st.optInt("gap", 300) + "ms";
+        }
+        if ("notify".equals(type)) {
+            String t = st.optString("title", "").trim();
+            String b = st.optString("body", "").trim();
+            return getString(R.string.macro_group_notify_title) + " · "
+                    + (t.isEmpty() ? "标题空=组合名" : t) + " · " + b;
+        }
+        if ("wait".equals(type)) {
+            return getString(R.string.macro_group_wait_sub, st.optInt("gap", 500), retriesStr(st));
+        }
+        if ("switch".equals(type)) {
+            JSONArray sk = st.optJSONArray("steps");
+            return getString(R.string.macro_group_switch_sub,
+                    st.optBoolean("on", true) ? getString(R.string.macro_group_switch_on)
+                            : getString(R.string.macro_group_switch_off),
+                    sk == null ? 0 : sk.length());
         }
         if ("counter".equals(type)) {
             return getString("reset".equals(st.optString("op", "inc"))
@@ -303,9 +327,10 @@ public class MacroGroupEditActivity extends AppCompatActivity {
         if ("repeat".equals(type)) {
             return getString(R.string.macro_group_repeat_title);
         }
-        if ("jump".equals(type)) {
-            return getString(R.string.macro_group_jump_title);
-        }
+        if (isRunCtl(type)) return getString(R.string.macro_group_runctl_title);
+        if ("notify".equals(type)) return getString(R.string.macro_group_notify_title);
+        if ("wait".equals(type)) return getString(R.string.macro_group_wait_title);
+        if ("switch".equals(type)) return getString(R.string.macro_group_switch_title);
         // v186：跳转目标选择器要用判断/选择器的名字（原来漏了，判断步显示成「宏已删除」）
         if ("cond".equals(type)) {
             return condDesc(st);
@@ -325,8 +350,26 @@ public class MacroGroupEditActivity extends AppCompatActivity {
         if ("counter".equals(type)) {
             return getString(R.string.macro_group_counter_current, MacroPlayer.getCounter(this));
         }
-        if ("jump".equals(type)) {
+        if (isRunCtl(type)) {
+            String m = runCtlMode(st);
+            if ("stop".equals(m)) return getString(R.string.macro_group_runctl_stop_sub);
+            if ("stoplayer".equals(m)) return getString(R.string.macro_group_runctl_stop_layer_sub);
+            if ("restart".equals(m)) return getString(R.string.macro_group_runctl_restart_sub);
             return getString(R.string.macro_group_jump_wait_sub, st.optInt("gap", 300));
+        }
+        if ("notify".equals(type)) {
+            String b = st.optString("body", "").trim();
+            return b.isEmpty() ? getString(R.string.macro_group_notify_sub_empty) : b;
+        }
+        if ("wait".equals(type)) {
+            return getString(R.string.macro_group_wait_sub, st.optInt("gap", 500), retriesStr(st));
+        }
+        if ("switch".equals(type)) {
+            JSONArray sk = st.optJSONArray("steps");
+            return getString(R.string.macro_group_switch_sub,
+                    st.optBoolean("on", true) ? getString(R.string.macro_group_switch_on)
+                            : getString(R.string.macro_group_switch_off),
+                    sk == null ? 0 : sk.length());
         }
         if ("action".equals(type)) {
             String b = st.optString("binding", "");
@@ -383,8 +426,10 @@ public class MacroGroupEditActivity extends AppCompatActivity {
         String type = st.optString("type", "macro");
         if ("repeat".equals(type)) {
             return renderRepeat(st, list, idx, indent, parent, persist, views);
-        } else if ("cond".equals(type)) {
-            return renderCond(st, list, idx, indent, parent, persist, views);
+        } else if ("switch".equals(type)) {
+            return renderSwitch(st, list, idx, indent, parent, persist, views);
+        } else if ("cond".equals(type) || "wait".equals(type)) {
+            return renderCond(st, list, idx, indent, parent, "wait".equals(type), persist, views);
         } else if ("choose".equals(type)) {
             return renderChoose(st, list, idx, indent, parent, persist, views);
         } else {
@@ -510,10 +555,8 @@ public class MacroGroupEditActivity extends AppCompatActivity {
     private View renderSimple(final JSONObject st, final List<JSONObject> list, final int idx,
                               final int indent, LinearLayout parent, String type,
                               final Runnable persist, final List<View> views) {
-        int color = "action".equals(type) ? C_ACTION : "group".equals(type) ? C_GROUP
-                : "counter".equals(type) ? C_COUNT : C_MACRO;
-        String icon = "action".equals(type) ? "⚡" : "group".equals(type) ? "▣"
-                : "counter".equals(type) ? "⊕" : "▤";
+        int color = typeColor(type);
+        String icon = typeGlyph(type);
         LinearLayout box = card(Night.card(this), Night.line(this), 16);
         SoftShadowFrameLayout wrap = shadowWrap(box);
         if (indent > 0) ((LinearLayout.LayoutParams) wrap.getLayoutParams()).leftMargin = dp(indent);
@@ -532,14 +575,93 @@ public class MacroGroupEditActivity extends AppCompatActivity {
         body.addView(smallText(stepName(st), Night.ink(this), 14f,
                 renameable(type) ? v -> openStepNameDialog(st, persist) : null));
         String sub = stepSub(st);
-        if (!sub.isEmpty()) body.addView(smallText(sub, Night.ter(this), 11f, null));
+        if (!sub.isEmpty()) {
+            boolean bad = "notify".equals(type) && st.optString("body", "").trim().isEmpty();
+            body.addView(smallText(sub, bad ? 0xFFC8473B : Night.ter(this), 11f, null));
+        }
+        if ("notify".equals(type) && !notifGranted()) {
+            body.addView(smallText(getString(R.string.macro_group_notify_perm_hint),
+                    Night.ter(this), 11f, v -> openAppNotifSettings()));
+        }
 
-        top.addView(chip(gapText(st), v -> openGapDialog(st)));
+        // 停止模式没有「间隔/等待」语义，不挂间隔 chip
+        if (!isRunCtl(type) || !"stop".equals(runCtlMode(st))) {
+            top.addView(chip(gapText(st), v -> openGapDialog(st)));
+        }
         final View boxRef = wrap;
         top.addView(iconBtn("edit", Night.sub(this), v -> editStep(st, list, idx, persist)));
         top.addView(iconBtn("delete", 0xFFC8473B, v -> deleteStep(st, list, idx, persist)));
         top.addView(dragHandle(list, idx, views, boxRef, persist));
         box.addView(top);
+        parent.addView(wrap);
+        return wrap;
+    }
+
+    /** v251：开关步卡片——头部名称+删除/拖拽，名称下一行开关闭胶囊+间隔 chip，子步骤列表关时灰显。 */
+    private View renderSwitch(final JSONObject st, final List<JSONObject> list, final int idx,
+                              final int indent, LinearLayout parent, final Runnable persist,
+                              final List<View> views) {
+        LinearLayout box = card(Night.card(this), Night.line(this), 18);
+        SoftShadowFrameLayout wrap = shadowWrap(box);
+        if (indent > 0) ((LinearLayout.LayoutParams) wrap.getLayoutParams()).leftMargin = dp(indent);
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(badge("⏻", C_SWITCH));
+        final boolean on = st.optBoolean("on", true);
+        LinearLayout nbox = new LinearLayout(this);
+        nbox.setOrientation(LinearLayout.VERTICAL);
+        nbox.addView(smallText(customName(st).isEmpty()
+                ? getString(R.string.macro_group_switch_title) : customName(st),
+                on ? Night.ink(this) : Night.ter(this), 14f, v -> openStepNameDialog(st, persist)));
+        if (!customSub(st).isEmpty()) {
+            nbox.addView(smallText(customSub(st), Night.ter(this), 11f, null));
+        }
+        nbox.setPadding(dp(10), 0, dp(6), 0);
+        head.addView(nbox, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        final View boxRef = wrap;
+        head.addView(iconBtn("delete", 0xFFC8473B, v -> deleteStep(st, list, idx, persist)));
+        head.addView(dragHandle(list, idx, views, boxRef, persist));
+        box.addView(head);
+
+        LinearLayout crow = new LinearLayout(this);
+        crow.setOrientation(LinearLayout.HORIZONTAL);
+        crow.setGravity(Gravity.CENTER_VERTICAL);
+        crow.setPadding(dp(52), 0, dp(12), dp(8));
+        TextView sw = smallText(on ? getString(R.string.macro_group_switch_on)
+                        : getString(R.string.macro_group_switch_off),
+                0xFFFFFFFF, 12f, v -> {
+                    try { putSafe(st, "on", !on); } catch (Throwable ignored) {}
+                    if (persist != null) persist.run();
+                    render();
+                });
+        sw.setPadding(dp(14), dp(4), dp(14), dp(4));
+        sw.setBackground(roundBg(on ? C_SWITCH : 0xFF9AA0A8, 10, 0));
+        crow.addView(sw);
+        TextView gapChip = chip(gapText(st), v -> openGapDialog(st));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        clp.leftMargin = dp(8);
+        crow.addView(gapChip, clp);
+        box.addView(crow);
+
+        final List<JSONObject> children = subList(st, "steps");
+        final Runnable saveChildren = () -> saveSub(st, "steps", children);
+        LinearLayout cbody = new LinearLayout(this);
+        cbody.setOrientation(LinearLayout.VERTICAL);
+        cbody.setPadding(dp(10), dp(8), 0, dp(2));
+        if (!on) cbody.setAlpha(0.55f); // 关着灰显子步骤，表示整块停用
+        box.addView(cbody);
+        renderList(children, cbody, 0, saveChildren);
+        if (children.isEmpty()) {
+            cbody.addView(smallText(getString(R.string.macro_group_empty), Night.ter(this), 12f, null));
+        }
+        TextView addChild = smallText(getString(R.string.macro_group_add_child), Night.sub(this), 12f,
+                v -> showAddStepSheet(children, -1, saveChildren));
+        addChild.setPadding(dp(10), dp(8), 0, dp(4));
+        cbody.addView(addChild);
         parent.addView(wrap);
         return wrap;
     }
@@ -607,8 +729,8 @@ public class MacroGroupEditActivity extends AppCompatActivity {
     }
 
     private View renderCond(final JSONObject st, final List<JSONObject> list, final int idx,
-                            final int indent, LinearLayout parent, final Runnable persist,
-                            final List<View> views) {
+                            final int indent, LinearLayout parent, final boolean isWait,
+                            final Runnable persist, final List<View> views) {
         // 判断头 + 单线切换合为一张卡片（统一白底、无拼接底色），卡片间距靠主线竖线连接
         LinearLayout box = card(Night.card(this), Night.line(this), 16);
         SoftShadowFrameLayout wrap = shadowWrap(box);
@@ -619,7 +741,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.setPadding(dp(12), dp(11), dp(10), dp(11));
-        TextView dia = smallText("◈", 0xFFFFFFFF, 15f, null);
+        TextView dia = smallText(isWait ? "⏳" : "◈", 0xFFFFFFFF, 15f, null);
         dia.setGravity(Gravity.CENTER);
         dia.setBackground(roundBg(C_COND, 8, 0));
         dia.setLayoutParams(new LinearLayout.LayoutParams(dp(30), dp(30)));
@@ -627,7 +749,9 @@ public class MacroGroupEditActivity extends AppCompatActivity {
         // v195：标题可点改名；改名后原条件描述降为小字
         LinearLayout nbox = new LinearLayout(this);
         nbox.setOrientation(LinearLayout.VERTICAL);
-        nbox.addView(smallText(customName(st).isEmpty() ? condDesc(st) : customName(st),
+        nbox.addView(smallText(customName(st).isEmpty()
+                ? (isWait ? getString(R.string.macro_group_wait_title) + " · " + condDesc(st) : condDesc(st))
+                : customName(st),
                 Night.ink(this), 14f, v -> openStepNameDialog(st, persist)));
         if (!customSub(st).isEmpty()) {
             nbox.addView(smallText(customSub(st), Night.ter(this), 11f, null));
@@ -639,6 +763,20 @@ public class MacroGroupEditActivity extends AppCompatActivity {
         head.addView(iconBtn("delete", 0xFFC8473B, v -> deleteStep(st, list, idx, persist)));
         head.addView(dragHandle(list, idx, views, wrap, persist));
         box.addView(head);
+        if (isWait) {
+            // v249：轮询/重试 chip 挪到名称下面单独一行，头部不再挤得标题竖排
+            LinearLayout crow = new LinearLayout(this);
+            crow.setOrientation(LinearLayout.HORIZONTAL);
+            crow.setGravity(Gravity.CENTER_VERTICAL);
+            crow.setPadding(dp(52), 0, dp(12), dp(8));
+            crow.addView(chip(gapText(st), v -> openGapDialog(st)));
+            TextView rChip = chip(retriesStr(st), v -> openRetriesDialog(st));
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            clp.leftMargin = dp(6);
+            crow.addView(rChip, clp);
+            box.addView(crow);
+        }
 
         // 头部与下面的切换条之间：一条很淡的分隔线
         View divider = new View(this);
@@ -654,6 +792,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
         final List<JSONObject> elseList = subList(st, "else");
         String cur = activeBranch.get(st);
         if (!"then".equals(cur) && !"else".equals(cur)) cur = "then";
+        if (isWait) cur = "else"; // v249：等待步只有子线（重试用完进），满足回主线
         final String line = cur;
 
         LinearLayout tabs = new LinearLayout(this);
@@ -668,15 +807,20 @@ public class MacroGroupEditActivity extends AppCompatActivity {
         tabs.setLayoutParams(tabsLp);
         LinearLayout.LayoutParams tabLp = new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        final TextView thenTab = branchTab(getString(R.string.macro_group_then), thenList.size(),
-                "then".equals(line), C_YES);
-        final TextView elseTab = branchTab(getString(R.string.macro_group_else), elseList.size(),
-                "else".equals(line), Night.on(this) ? 0xFFB8BEC8 : 0xFF4A5058);
-        thenTab.setLayoutParams(tabLp);
+        final TextView thenTab = isWait ? null : branchTab(getString(R.string.macro_group_then),
+                thenList.size(), "then".equals(line), C_YES, 0xFFE7F5EC, 0xFF1F3527);
+        final TextView elseTab = branchTab(isWait ? getString(R.string.macro_group_wait_else)
+                        : getString(R.string.macro_group_else), elseList.size(),
+                // v245：不满足线激活态改红色高亮（红字+浅红底），跟满足线绿区分
+                "else".equals(line), 0xFFC8473B, 0xFFFAE7E4, 0xFF3A2320);
+        if (thenTab != null) {
+            thenTab.setLayoutParams(tabLp);
+            thenTab.setOnClickListener(v -> { activeBranch.put(st, "then"); render(); });
+        }
         elseTab.setLayoutParams(tabLp);
-        thenTab.setOnClickListener(v -> { activeBranch.put(st, "then"); render(); });
         elseTab.setOnClickListener(v -> { activeBranch.put(st, "else"); render(); });
-        tabs.addView(thenTab); tabs.addView(elseTab);
+        if (thenTab != null) tabs.addView(thenTab);
+        tabs.addView(elseTab);
         box.addView(tabs);
 
         final List<JSONObject> shown = "then".equals(line) ? thenList : elseList;
@@ -687,8 +831,9 @@ public class MacroGroupEditActivity extends AppCompatActivity {
         renderList(shown, body, 0, saveBranch);
         if (shown.isEmpty()) body.addView(smallText(getString(R.string.macro_group_empty),
                 Night.ter(this), 12f, null));
-        TextView add = smallText("then".equals(line)
-                ? getString(R.string.macro_group_add_then) : getString(R.string.macro_group_add_else),
+        TextView add = smallText(isWait ? getString(R.string.macro_group_wait_add_else)
+                : ("then".equals(line) ? getString(R.string.macro_group_add_then)
+                        : getString(R.string.macro_group_add_else)),
                 Night.sub(this), 12f, v -> showAddStepSheet(shown, -1, saveBranch));
         add.setPadding(dp(8), dp(6), dp(8), dp(4));
         body.addView(add);
@@ -697,18 +842,15 @@ public class MacroGroupEditActivity extends AppCompatActivity {
         return wrap;
     }
 
-    private TextView branchTab(String label, int count, boolean active, int activeColor) {
+    private TextView branchTab(String label, int count, boolean active, int activeColor,
+                               int bgLight, int bgNight) {
         TextView t = new TextView(this);
         t.setText(label + " " + getString(R.string.macro_group_step_count, count));
         t.setTextSize(12f);
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(6), dp(8), dp(6), dp(8));
         t.setTextColor(active ? activeColor : Night.sub(this));
-        t.setBackground(roundBg(active
-                ? (activeColor == C_YES
-                    ? (Night.on(this) ? 0xFF1F3527 : 0xFFE7F5EC)
-                    : (Night.on(this) ? 0xFF2A2F36 : 0xFFECEEF1))
-                : 0x00000000, 10, 0));
+        t.setBackground(roundBg(active ? (Night.on(this) ? bgNight : bgLight) : 0x00000000, 10, 0));
         return t;
     }
 
@@ -730,7 +872,10 @@ public class MacroGroupEditActivity extends AppCompatActivity {
                 "◈  " + getString(R.string.macro_group_cond_title)
                 , "⊕  " + getString(R.string.macro_group_add_counter)
                 , "◉  " + getString(R.string.macro_group_add_choose)
-                , "»  " + getString(R.string.macro_group_add_jump)
+                , "»  " + getString(R.string.macro_group_add_runctl)
+                , "✉  " + getString(R.string.macro_group_add_notify)
+                , "⏳  " + getString(R.string.macro_group_add_wait)
+                , "⏻  " + getString(R.string.macro_group_add_switch)
         };
         new AlertDialog.Builder(this)
                 .setTitle(R.string.macro_group_add_step)
@@ -775,10 +920,39 @@ public class MacroGroupEditActivity extends AppCompatActivity {
                         }
                         case 7: {
                             JSONObject st = new JSONObject();
-                            putSafe(st, "type", "jump");
-                            putSafe(st, "gap", 300); // 跳转步的间隔即「跳前等待」，chip 可改
+                            putSafe(st, "type", "runctl");
+                            putSafe(st, "mode", "jump");
+                            putSafe(st, "gap", 300); // 间隔即「跳前等待」，chip 可改
                             insertStep(target, replaceIdx, st, persist);
                             openJumpPicker(st, persist);
+                            break;
+                        }
+                        case 8: {
+                            JSONObject st = new JSONObject();
+                            putSafe(st, "type", "notify");
+                            putSafe(st, "gap", 300);
+                            insertStep(target, replaceIdx, st, persist);
+                            openNotifyDialog(st, persist);
+                            break;
+                        }
+                        case 10: {
+                            JSONObject st = new JSONObject();
+                            putSafe(st, "type", "switch");
+                            putSafe(st, "on", true);
+                            putSafe(st, "gap", 300);
+                            putSafe(st, "steps", new JSONArray());
+                            insertStep(target, replaceIdx, st, persist);
+                            break;
+                        }
+                        case 9: {
+                            JSONObject st = new JSONObject();
+                            putSafe(st, "type", "wait");
+                            putSafe(st, "gap", 500); // 间隔 chip 复用当轮询间隔
+                            putSafe(st, "retries", 20); // 0=无限
+                            putSafe(st, "cond", new JSONObject());
+                            putSafe(st, "else", new JSONArray());
+                            insertStep(target, replaceIdx, st, persist);
+                            openCondDialog(st);
                             break;
                         }
                     }
@@ -916,11 +1090,115 @@ public class MacroGroupEditActivity extends AppCompatActivity {
             pickGroup(list, idx, persist, true, st.optString("group", ""));
         } else if ("choose".equals(type)) {
             openChooseDialog(st, persist);
-        } else if ("jump".equals(type)) {
-            openJumpPicker(st, persist);
+        } else if (isRunCtl(type)) {
+            openRunCtlDialog(st, persist);
+        } else if ("notify".equals(type)) {
+            openNotifyDialog(st, persist);
         } else {
             pickMacro(list, idx, persist, true, st.optString("macro", ""));
         }
+    }
+
+    // ---------------- v246 运行控制 / 推送通知 ----------------
+
+    /** 运行控制步（含旧 jump 类型别名）。 */
+    private static boolean isRunCtl(String type) {
+        return "runctl".equals(type) || "jump".equals(type);
+    }
+
+    /** 旧 jump 类型没有 mode 字段，一律当跳转模式。 */
+    private static String runCtlMode(JSONObject st) {
+        return "runctl".equals(st.optString("type", "")) ? st.optString("mode", "jump") : "jump";
+    }
+
+    private boolean notifGranted() {
+        return android.os.Build.VERSION.SDK_INT < 33
+                || checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void openAppNotifSettings() {
+        try {
+            android.content.Intent i = new android.content.Intent(
+                    android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+            i.putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName());
+            startActivity(i);
+        } catch (Throwable ignored) {}
+    }
+
+    /** 运行控制模式选择；选跳转接着开目标选择器。 */
+    private void openRunCtlDialog(final JSONObject st, final Runnable persist) {
+        String cur = runCtlMode(st);
+        final String[] modes = { "stop", "stoplayer", "restart", "jump" };
+        String[] shown = {
+                getString(R.string.macro_group_runctl_stop) + (modes[0].equals(cur) ? "  ✓" : ""),
+                getString(R.string.macro_group_runctl_stop_layer) + (modes[1].equals(cur) ? "  ✓" : ""),
+                getString(R.string.macro_group_runctl_restart) + (modes[2].equals(cur) ? "  ✓" : ""),
+                getString(R.string.macro_group_jump_title) + (modes[3].equals(cur) ? "  ✓" : ""),
+        };
+        new AlertDialog.Builder(this).setTitle(R.string.macro_group_runctl_title)
+                .setItems(shown, (d, w) -> {
+                    try {
+                        putSafe(st, "type", "runctl");
+                        putSafe(st, "mode", modes[w]);
+                    } catch (Throwable ignored) {}
+                    if (persist != null) persist.run();
+                    render();
+                    if ("jump".equals(modes[w])) openJumpPicker(st, persist);
+                })
+                .setNegativeButton(R.string.macro_cancel, null)
+                .show();
+    }
+
+    /** 推送通知内容：标题（空=组合名）+ 正文（必填）。 */
+    private void openNotifyDialog(final JSONObject st, final Runnable persist) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(8), dp(20), 0);
+        EditText tEt = new EditText(this);
+        tEt.setHint(R.string.macro_group_notify_title_hint);
+        tEt.setText(st.optString("title", ""));
+        EditText bEt = new EditText(this);
+        bEt.setHint(R.string.macro_group_notify_body_hint);
+        bEt.setText(st.optString("body", ""));
+        box.addView(tEt);
+        box.addView(bEt);
+        box.addView(smallText("占位符：{组合名} {时间} {电量} {前台应用}", Night.ter(this), 11f, null));
+        new AlertDialog.Builder(this).setTitle(R.string.macro_group_notify_edit_title)
+                .setView(box)
+                .setPositiveButton(R.string.macro_ok, (d, w) -> {
+                    try {
+                        putSafe(st, "title", tEt.getText().toString().trim());
+                        putSafe(st, "body", bEt.getText().toString().trim());
+                    } catch (Throwable ignored) {}
+                    if (persist != null) persist.run();
+                    render();
+                })
+                .setNegativeButton(R.string.macro_cancel, null)
+                .show();
+    }
+
+    /** v249：等待步重试次数弹窗（0=无限）。 */
+    private void openRetriesDialog(final JSONObject st) {
+        final EditText et = new EditText(this);
+        et.setInputType(InputType.TYPE_CLASS_NUMBER);
+        et.setText(String.valueOf(st.optInt("retries", 20)));
+        et.setHint(R.string.macro_group_wait_retries_hint);
+        new AlertDialog.Builder(this).setTitle(R.string.macro_group_wait_retries_title).setView(et)
+                .setPositiveButton(R.string.macro_ok, (d, w) -> {
+                    try {
+                        putSafe(st, "retries",
+                                Math.max(0, Integer.parseInt(et.getText().toString().trim())));
+                    } catch (Throwable ignored) {}
+                    render();
+                })
+                .setNegativeButton(R.string.macro_cancel, null)
+                .show();
+    }
+
+    private static String retriesStr(JSONObject st) {
+        int r = st.optInt("retries", 20);
+        return r <= 0 ? "无限" : r + " 次";
     }
 
     private void openGapDialog(final JSONObject st) {
@@ -1232,6 +1510,9 @@ public class MacroGroupEditActivity extends AppCompatActivity {
             case "counter": return "⊕";
             case "choose": return "◉";
             case "jump": return "»";
+            case "runctl": return "»";
+            case "notify": return "✉";
+            case "switch": return "⏻";
             default: return "▤";
         }
     }
@@ -1247,6 +1528,9 @@ public class MacroGroupEditActivity extends AppCompatActivity {
             case "counter": return C_COUNT;
             case "choose": return C_CHOOSE;
             case "jump": return C_JUMP;
+            case "runctl": return C_JUMP;
+            case "notify": return C_NOTIFY;
+            case "switch": return C_SWITCH;
             default: return C_MACRO;
         }
     }
@@ -1262,7 +1546,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
             String type = st.optString("type", "macro");
             // v192：跳转步不参与选目标——把它选成目标的概率极低、选错即错；
             // 轮询模式指向判断步不指向跳转步，无误伤；旧数据已指向跳转步的照常回放，只拦列表。
-            if ("jump".equals(type)) continue;
+            if (isRunCtl(type)) continue;
             final int myIdx = names.size();
             names.add(stepName(st));
             paths.add(prefix);
@@ -1310,7 +1594,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
         for (int i = 0; i < arr.length(); i++) {
             JSONObject st = arr.optJSONObject(i);
             if (st == null) continue;
-            if (!"jump".equals(st.optString("type", "macro"))) return true;
+            if (!isRunCtl(st.optString("type", "macro"))) return true;
         }
         return false;
     }

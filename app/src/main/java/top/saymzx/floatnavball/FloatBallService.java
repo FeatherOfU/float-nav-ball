@@ -3860,32 +3860,14 @@ public class FloatBallService extends Service
         return row;
     }
 
-    /** 面板固定入口行：分屏工作台（v158 宽图标行：48×24 向量图标盒 64×32dp，其余骨架跟 makePanelRowBase 同构）。 */
+    /** 面板固定入口行：分屏工作台（v245 换回窄图标：跟应用行同构的 recents 图标；宽图标单列下会被裁）。 */
     private View makeWorkbenchRow() {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.VERTICAL);
-        row.setGravity(Gravity.CENTER);
-        int pad = panelCols >= 2 ? (int) dp(2 * panelScale) : (int) dp(6 * panelScale);
-        row.setPadding(pad, pad, pad, pad);
-        GradientDrawable itemBg = new GradientDrawable();
-        itemBg.setColor(0x00000000);
-        itemBg.setCornerRadius(dp(12 * panelScale));
-        row.setBackground(itemBg); // 按压高亮直接改这个 drawable 的颜色
-
-        ImageView iconView = new ImageView(this);
-        iconView.setImageDrawable(androidx.core.content.ContextCompat.getDrawable(
-                this, IconSet.resolve(this, "workbench")));
-        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
-                (int) dp(64 * panelScale), (int) dp(32 * panelScale));
-        row.addView(iconView, ilp);
-        quickIconViews.add(iconView); // 宽图标随面板底色反色（同 tint 行）
-
-        row.setOnClickListener(v -> {
-            closeSidePanel();
-            showWorkbenchPicker();
-        });
-        attachPressHighlight(row, itemBg, true);
-        return row;
+        return makePanelRowBase(
+                androidx.core.content.ContextCompat.getDrawable(this, IconSet.resolve(this, "recents")),
+                () -> {
+                    closeSidePanel();
+                    showWorkbenchPicker();
+                }, true, 1f);
     }
 
     /**
@@ -4395,6 +4377,8 @@ public class FloatBallService extends Service
             if (glp == null) continue;
             boolean spanAll = "span-row".equals(child.getTag());
             if (spanAll) {
+                // v245：前面留着未配对的单格时，跨行行另起一行，别叠在同一行上
+                if (col > 0) row++;
                 glp.columnSpec = android.widget.GridLayout.spec(0, 2);
                 glp.rowSpec = android.widget.GridLayout.spec(row);
                 glp.width = android.widget.GridLayout.LayoutParams.MATCH_PARENT;

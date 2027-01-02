@@ -43,19 +43,17 @@ public final class UpdateChecker {
                     br.close();
                     JSONObject obj = new JSONObject(sb.toString());
                     tag = obj.optString("tag_name", "");
-                    // 取第一个 .apk 资产的下载地址
+                    // v245：按设备 ABI 选包（发布改成四架构分包后不能盲取第一个）；
+                    // 匹配不上退 arm64，再退第一个 .apk（兼容旧版单包命名）
                     JSONArray assets = obj.optJSONArray("assets");
                     if (assets != null) {
-                        for (int i = 0; i < assets.length(); i++) {
-                            JSONObject a = assets.optJSONObject(i);
-                            if (a == null) continue;
-                            String name = a.optString("name", "");
-                            if (name.toLowerCase().endsWith(".apk")) {
-                                apkUrl = a.optString("browser_download_url", "");
-                                if (apkUrl.isEmpty()) apkUrl = null;
-                                break;
-                            }
+                        for (String abi : android.os.Build.SUPPORTED_ABIS) {
+                            if (abi == null || abi.isEmpty()) continue;
+                            apkUrl = findAsset(assets, "-" + abi + ".apk");
+                            if (apkUrl != null) break;
                         }
+                        if (apkUrl == null) apkUrl = findAsset(assets, "-arm64-v8a.apk");
+                        if (apkUrl == null) apkUrl = findAsset(assets, ".apk");
                     }
                 }
                 conn.disconnect();
@@ -69,6 +67,19 @@ public final class UpdateChecker {
             final boolean finalHas = hasUpdate;
             new Handler(Looper.getMainLooper()).post(() -> cb.onResult(result, finalHas, url));
         });
+    }
+
+    private static String findAsset(JSONArray assets, String suffix) {
+        for (int i = 0; i < assets.length(); i++) {
+            JSONObject a = assets.optJSONObject(i);
+            if (a == null) continue;
+            String name = a.optString("name", "");
+            if (name.toLowerCase().endsWith(suffix)) {
+                String u = a.optString("browser_download_url", "");
+                if (!u.isEmpty()) return u;
+            }
+        }
+        return null;
     }
 
     /** 比较版本串（忽略前导 v，按 . 分段数值比较）。a>b 返回正数，a==b 返回 0。 */

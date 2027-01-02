@@ -124,9 +124,34 @@ public final class MacroFormat {
                 }
                 return ctx.getString(R.string.macro_group_choose_title);
             }
-            if ("jump".equals(type)) {
+            if ("runctl".equals(type) || "jump".equals(type)) {
+                String mode = "runctl".equals(type) ? st.optString("mode", "jump") : "jump";
+                if ("stop".equals(mode)) return ctx.getString(R.string.macro_group_runctl_title)
+                        + " · " + ctx.getString(R.string.macro_group_runctl_stop);
+                if ("stoplayer".equals(mode)) return ctx.getString(R.string.macro_group_runctl_title)
+                        + " · " + ctx.getString(R.string.macro_group_runctl_stop_layer);
+                if ("restart".equals(mode)) return ctx.getString(R.string.macro_group_runctl_title)
+                        + " · " + ctx.getString(R.string.macro_group_runctl_restart);
                 return ctx.getString(R.string.macro_group_jump_title)
                         + " · 等 " + st.optInt("gap", 300) + "ms";
+            }
+            if ("notify".equals(type)) {
+                String t = st.optString("title", "").trim();
+                String b = st.optString("body", "").trim();
+                return ctx.getString(R.string.macro_group_notify_title)
+                        + " · " + (t.isEmpty() ? "组合名" : t) + " · " + b;
+            }
+            if ("switch".equals(type)) {
+                JSONArray sub = st.optJSONArray("steps");
+                return ctx.getString(R.string.macro_group_switch_title)
+                        + (st.optBoolean("on", true) ? " · 开" : " · 关")
+                        + " · " + (sub == null ? 0 : sub.length()) + " 个子步骤";
+            }
+            if ("wait".equals(type)) {
+                int r = st.optInt("retries", 20);
+                return ctx.getString(R.string.macro_group_wait_title) + " · "
+                        + cond(ctx, st.optJSONObject("cond"))
+                        + " · 轮询" + st.optInt("gap", 500) + "ms · 重试" + (r <= 0 ? "无限" : r + "次");
             }
             JSONObject m = MacroStore.get(ctx, st.optString("macro", ""));
             return ctx.getString(R.string.macro_group_step_macro,

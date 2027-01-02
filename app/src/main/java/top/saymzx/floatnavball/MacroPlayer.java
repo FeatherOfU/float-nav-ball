@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.graphics.Path;
 import android.graphics.Point;
 import android.os.Handler;
@@ -70,6 +71,44 @@ public final class MacroPlayer {
     private static Runnable playRootOnDone;
     private static int jumpCount;
     private static final int MAX_JUMP = 500;
+
+    /** v248：通知占位符插值：{组合名} {时间} {电量} {前台应用}。 */
+    private static String interpNotify(String s) {
+        if (s == null || s.isEmpty()) return s;
+        String out = s;
+        try {
+            out = out.replace("{组合名}",
+                    group != null ? MacroStore.name(group) : appCtx.getString(R.string.app_name));
+            out = out.replace("{时间}", new java.text.SimpleDateFormat("HH:mm:ss",
+                    java.util.Locale.getDefault()).format(new java.util.Date()));
+            out = out.replace("{电量}", batteryPct());
+            out = out.replace("{前台应用}", fgAppLabel());
+        } catch (Throwable ignored) {}
+        return out;
+    }
+
+    private static String batteryPct() {
+        try {
+            android.content.Intent b = appCtx.registerReceiver(null,
+                    new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+            if (b == null) return "?";
+            int lv = b.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1);
+            int sc = b.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, -1);
+            if (lv < 0 || sc <= 0) return "?";
+            return Math.round(lv * 100f / sc) + "%";
+        } catch (Throwable t) { return "?"; }
+    }
+
+    private static String fgAppLabel() {
+        try {
+            if (svc == null) return "?";
+            String pkg = svc.currentForegroundPackage();
+            if (pkg == null || pkg.isEmpty()) return "?";
+            android.content.pm.ApplicationInfo ai =
+                    appCtx.getPackageManager().getApplicationInfo(pkg, 0);
+            return String.valueOf(appCtx.getPackageManager().getApplicationLabel(ai));
+        } catch (Throwable t) { return "?"; }
+    }
 
     private MacroPlayer() {}
 
@@ -356,7 +395,26 @@ public final class MacroPlayer {
             }, depth + 1, childPrefix, fRootIdx, fRootTotal);
             return;
         }
-        if ("repeat".equals(type)) {
+        if ("switch".equals(type)) {
+            // v251：开关步——关着整块跳过（skip 记日志），开着子步骤照序跑一遍。
+            if (!st.optBoolean("on", true)) {
+                JSONArray kids = st.optJSONArray("steps");
+                logEnd(ent, "skip", appCtx.getString(R.string.macro_log_switch_off,
+                        kids == null ? 0 : kids.length()));
+                next.run();
+                return;
+            }
+            JSONArray sub = st.optJSONArray("steps");
+            if (sub == null || sub.length() == 0) {
+                logEnd(ent, "skip", appCtx.getString(R.string.macro_log_no_children));
+                next.run();
+                return;
+            }
+            runSteps(sub, 0, stack, () -> {
+                logEnd(ent, "ok", null);
+                next.run();
+            }, depth + 1, childPrefix, fRootIdx, fRootTotal);
+        } else if ("repeat".equals(type)) {
             final int times = Math.max(0, st.optInt("times", 1));
             JSONArray sub = st.optJSONArray("steps");
             if (sub == null || sub.length() == 0) {
@@ -489,35 +547,151 @@ public final class MacroPlayer {
                 logEnd(ent, "ok", null);
                 next.run();
             }, depth + 1, childPrefix, fRootIdx, fRootTotal);
-        } else if ("jump".equals(type)) {
-            // v184：跳转步骤——等 wait 毫秒后跳到全树指定步骤（可跨层）；
-            // 跳转即放弃当前续线，新链从目标步续跑，根续线收口。
+        } else if ("runctl".equals(type) || "jump".equals(type)) {
+            // v246：运行控制步——停止 / 从头开始 / 跳转到指定步骤（旧 jump 类型当跳转模式）。
+            // 停止=作废整次回放；从头=根数组重入；两者都放弃当前续线、计入跳转配额。
+            String mode = "runctl".equals(type) ? st.optString("mode", "jump") : "jump";
+            if ("stop".equals(mode)) {
+                logEnd(ent, "ok", appCtx.getString(R.string.macro_log_runctl_stop));
+                stop(appCtx);
+                return;
+            }
+            if ("stoplayer".equals(mode)) {
+                // v248：停本层——只结束当前这层续线，回外层继续
+                logEnd(ent, "ok", appCtx.getString(R.string.macro_log_runctl_stop_layer));
+                next.run();
+                return;
+            }
             jumpCount++;
             if (jumpCount > MAX_JUMP) {
                 logEnd(ent, "skip", appCtx.getString(R.string.macro_log_jump_overflow));
                 stop(appCtx);
                 return;
             }
-            Object[] found = findPath(playRootArr, st.optString("target", ""));
-            if (found == null) {
-                logEnd(ent, "skip", appCtx.getString(R.string.macro_log_jump_missing));
-                next.run();
-                return;
+            JSONArray target;
+            int ti;
+            if ("restart".equals(mode)) {
+                target = playRootArr;
+                ti = 0;
+            } else {
+                Object[] found = findPath(playRootArr, st.optString("target", ""));
+                if (found == null) {
+                    logEnd(ent, "skip", appCtx.getString(R.string.macro_log_jump_missing));
+                    next.run();
+                    return;
+                }
+                target = (JSONArray) found[0];
+                ti = (Integer) found[1]; // v187：跳到目标步骤「本身」重跑
             }
             logEnd(ent, "ok", null);
-            final JSONArray target = (JSONArray) found[0];
-            // v187：跳转到目标步骤「本身」重跑（之前误写成 +1 跳下一根，目标在根末尾时直接出界结束）
-            final int ti = (Integer) found[1];
-            // v185：跳转的等待复用步骤间隔 chip（跳转步「步后间隔」无意义，当「跳前等待」用，UI 零新增）
+            final JSONArray fTarget = target;
+            final int fTi = ti;
+            // v185：等待复用步骤间隔 chip（当「跳前等待」用）
             final int wait = Math.max(0, st.optInt("gap", 300));
             if (wait > 0) {
                 H.postDelayed(() -> {
                     if (!playing) return;
-                    runSteps(target, ti, stack, playRootOnDone, 0, "", 1, target.length());
+                    runSteps(fTarget, fTi, stack, playRootOnDone, 0, "", 1, fTarget.length());
                 }, wait);
             } else {
-                runSteps(target, ti, stack, playRootOnDone, 0, "", 1, target.length());
+                runSteps(fTarget, fTi, stack, playRootOnDone, 0, "", 1, fTarget.length());
             }
+        } else if ("wait".equals(type)) {
+            // v249：等待条件步——每 gap ms 轮询一次条件；满足回主线；
+            // 重试次数用完（0=无限，永不用完）走子线，子线没配就跳过。
+            final JSONObject c = st.optJSONObject("cond");
+            final JSONArray els = st.optJSONArray("else");
+            final int poll = Math.max(100, st.optInt("gap", 500));
+            final int retries = Math.max(0, st.optInt("retries", 20));
+            final String hitNote = appCtx.getString(R.string.macro_log_wait_hit);
+            final String exNote = appCtx.getString(R.string.macro_log_wait_exhausted);
+            final String pollBase = appCtx.getString(R.string.macro_log_wait_polling,
+                    poll, retries <= 0 ? "无限" : retries + " 次");
+            final int[] tries = { 0 };
+            final Runnable[] tickHolder = new Runnable[1];
+            tickHolder[0] = new Runnable() {
+                @Override public void run() {
+                    if (!playing) return;
+                    boolean ok;
+                    try { ok = evalCondition(c); } catch (Throwable t) { ok = false; }
+                    if (ok) {
+                        logEnd(ent, "ok", hitNote);
+                        next.run();
+                        return;
+                    }
+                    tries[0]++;
+                    if (retries > 0 && tries[0] >= retries) {
+                        if (els != null && els.length() > 0) {
+                            runSteps(els, 0, stack, () -> {
+                                logEnd(ent, "ok", exNote);
+                                next.run();
+                            }, depth + 1, childPrefix, fRootIdx, fRootTotal);
+                        } else {
+                            logEnd(ent, "skip", exNote);
+                            next.run();
+                        }
+                        return;
+                    }
+                    if (ent != null) {
+                        ent.note = pollBase + " · 重试 " + tries[0]
+                                + (retries > 0 ? "/" + retries : "");
+                    }
+                    H.postDelayed(tickHolder[0], poll);
+                }
+            };
+            if (ent != null) ent.note = pollBase;
+            H.postDelayed(tickHolder[0], poll);
+        } else if ("notify".equals(type)) {
+            // v246：推送通知步——自定义标题/正文推系统通知栏；
+            // 权限没授拉起透明授权页一次并跳过本步；正文空按无效配置跳过。
+            String body = interpNotify(st.optString("body", "").trim());
+            if (body.isEmpty()) {
+                logEnd(ent, "skip", appCtx.getString(R.string.macro_log_notify_invalid));
+                next.run();
+                return;
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 33
+                    && appCtx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                    != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                logEnd(ent, "skip", appCtx.getString(R.string.macro_log_notify_no_perm));
+                try {
+                    Intent pi = new Intent(appCtx, NotifyPermActivity.class);
+                    pi.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    appCtx.startActivity(pi);
+                } catch (Throwable ignored) {}
+                next.run();
+                return;
+            }
+            String title = interpNotify(st.optString("title", "").trim());
+            if (title.isEmpty()) {
+                title = group != null ? MacroStore.name(group) : appCtx.getString(R.string.app_name);
+            }
+            logEnd(ent, "ok", null);
+            try {
+                android.app.NotificationManager nm = (android.app.NotificationManager)
+                        appCtx.getSystemService(Context.NOTIFICATION_SERVICE);
+                if (android.os.Build.VERSION.SDK_INT >= 26) {
+                    android.app.NotificationChannel ch = new android.app.NotificationChannel(
+                            "macro_notify", appCtx.getString(R.string.macro_group_notify_title),
+                            android.app.NotificationManager.IMPORTANCE_DEFAULT);
+                    nm.createNotificationChannel(ch);
+                }
+                // v247 修：8.0+ 不带 channelId 的通知被系统静默丢弃（不抛异常），必须挂渠道
+                android.app.Notification n = new android.app.Notification.Builder(appCtx)
+                        .setSmallIcon(R.drawable.ic_notification)
+                        .setChannelId("macro_notify")
+                        .setContentTitle(title)
+                        .setContentText(body)
+                        .setAutoCancel(true)
+                        .build();
+                nm.notify((int) (SystemClock.uptimeMillis() % 100000), n);
+            } catch (Throwable t) {
+                android.util.Log.w("MacroPlayer", "notify failed", t);
+                if (ent != null) ent.note = "通知发送失败：" + t;
+            }
+            final int wait = Math.max(0, st.optInt("gap", 300));
+            if (wait > 0) H.postDelayed(() -> { if (playing) next.run(); }, wait);
+            else next.run();
         } else {
             JSONObject m = MacroStore.get(appCtx, st.optString("macro", ""));
             if (m == null) {

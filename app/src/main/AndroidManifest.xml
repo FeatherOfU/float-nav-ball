@@ -193,6 +193,14 @@
             android:noHistory="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
+        <!-- v246 推送通知步的透明授权页：界面零存在，只带系统授权框 -->
+        <activity
+            android:name=".NotifyPermActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
 
 
 
