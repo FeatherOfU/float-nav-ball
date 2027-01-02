@@ -523,6 +523,17 @@ public class MainActivity extends AppCompatActivity {
             if (fromUser) { Prefs.setAlpha(this, value / 100f); refreshPreview("ball"); }
         });
         bindPreview(binding.sliderAlpha, "ball");
+
+        // 半隐藏透明度（v292）：与球透明度独立；半隐藏态直接读它，不绑球预览（预览是正常态）
+        binding.sliderEdgeAlpha.setValueFrom(Math.round(Prefs.MIN_EDGE_ALPHA * 100f));
+        binding.sliderEdgeAlpha.setValueTo(Math.round(Prefs.MAX_ALPHA * 100f));
+        // 步长 0.5：迁移初值=球透明度×0.5，奇数百分比透明度会落出整数步长网格
+        // （盒子 85% → 42.5 实机崩：Slider 布局期 ISE），0.5 步长下迁移值/拖值都落网格
+        binding.sliderEdgeAlpha.setStepSize(0.5f);
+        binding.sliderEdgeAlpha.setValue(Prefs.getEdgeAlpha(this) * 100f);
+        binding.sliderEdgeAlpha.addOnChangeListener((slider, value, fromUser) -> {
+            if (fromUser) Prefs.setEdgeAlpha(this, value / 100f);
+        });
     }
 
     /** 菜单透明度（归位到导航卡，只接滑条；颜色由外观页管）。 */

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 填充按钮文字选择器：enabled 白 / disabled 淡字，跟底色选择器同档 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_enabled="false" android:color="@color/fab_text_dis" />
+    <item android:color="@color/fab_text" />
+</selector>

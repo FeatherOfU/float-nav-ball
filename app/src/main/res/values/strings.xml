@@ -42,6 +42,8 @@
     <string name="notif_channel_name">悬浮球服务</string>
     <string name="notif_title">悬浮导航球运行中</string>
     <string name="notif_text">点按悬浮球快速导航</string>
+    <string name="notif_show_ball">重新显示悬浮球</string>
+    <string name="notif_hide_ball">隐藏悬浮球</string>
 
     <!-- 主界面 -->
     <string name="app_subtitle">替代全面屏手势 · 返回 / 主页 / 多任务 / 通知栏</string>
@@ -49,6 +51,7 @@
     <string name="enable_float_ball">启用悬浮球</string>
     <string name="size_label">大小</string>
     <string name="alpha_label">透明度</string>
+    <string name="edge_alpha_label">半隐藏透明度</string>
     <string name="permissions_title">权限</string>
     <string name="overlay_permission">悬浮窗权限</string>
     <string name="a11y_permission">无障碍权限（用于执行导航动作）</string>

@@ -108,7 +108,7 @@ public class MacroActivity extends AppCompatActivity {
         });
         // v169：备份全部（一键导出/导入全部宏+组合）
         findViewById(R.id.macroBackupAll).setOnClickListener(v -> showBackupSheet());
-        findViewById(R.id.macroHelp).setOnClickListener(v -> new AlertDialog.Builder(this)
+        findViewById(R.id.macroHelp).setOnClickListener(v -> new CenteredDialogs.Builder(this)
                 .setTitle(R.string.macro_help_title)
                 .setMessage(R.string.macro_help_text)
                 .setPositiveButton(R.string.macro_ok, null)
@@ -323,7 +323,7 @@ public class MacroActivity extends AppCompatActivity {
     private void deleteSelected() {
         final List<JSONObject> sel = selectedMacros();
         if (sel.isEmpty()) return;
-        new AlertDialog.Builder(this)
+        new CenteredDialogs.Builder(this)
                 .setTitle(getString(R.string.macro_batch_delete_confirm, sel.size()))
                 .setPositiveButton(R.string.macro_delete, (d, w) -> {
                     for (JSONObject m : sel) MacroStore.remove(this, m.optString("id"));
@@ -476,7 +476,7 @@ public class MacroActivity extends AppCompatActivity {
     private void rename(final JSONObject m) {
         final EditText et = new EditText(this);
         et.setText(MacroStore.name(m));
-        new AlertDialog.Builder(this)
+        new CenteredDialogs.Builder(this)
                 .setTitle(R.string.macro_rename)
                 .setView(et)
                 .setPositiveButton(R.string.macro_ok, (d, w) -> {
@@ -499,7 +499,7 @@ public class MacroActivity extends AppCompatActivity {
                 getString(R.string.macro_export_all),
                 getString(R.string.macro_import_all)
         };
-        new AlertDialog.Builder(this).setTitle(R.string.macro_backup_all)
+        new CenteredDialogs.Builder(this).setTitle(R.string.macro_backup_all)
                 .setItems(items, (d, w) -> {
                     if (w == 0) exportAll();
                     else startImport();
@@ -541,7 +541,7 @@ public class MacroActivity extends AppCompatActivity {
 
     private void confirmDelete(final JSONObject m) {
         final String id = m.optString("id");
-        new AlertDialog.Builder(this)
+        new CenteredDialogs.Builder(this)
                 .setTitle(getString(R.string.macro_confirm_delete, MacroStore.name(m)))
                 .setPositiveButton(R.string.macro_delete, (d, w) -> {
                     MacroStore.remove(this, id);
@@ -573,7 +573,7 @@ public class MacroActivity extends AppCompatActivity {
         intervalEt.setText(String.valueOf(MacroStore.interval(m)));
         box.addView(intervalEt);
 
-        new AlertDialog.Builder(this)
+        new CenteredDialogs.Builder(this)
                 .setTitle(R.string.macro_settings)
                 .setView(box)
                 .setPositiveButton(R.string.macro_ok, (d, w) -> {
@@ -606,7 +606,7 @@ public class MacroActivity extends AppCompatActivity {
         final boolean[] checked = new boolean[list.size()];
         final String[] names = new String[list.size()];
         for (int i = 0; i < list.size(); i++) names[i] = MacroStore.name(list.get(i));
-        new AlertDialog.Builder(this)
+        new CenteredDialogs.Builder(this)
                 .setTitle(R.string.macro_export_title)
                 .setMultiChoiceItems(names, checked, (d, w, isChecked) -> checked[w] = isChecked)
                 .setPositiveButton(R.string.macro_export_ok, (d, w) -> {
@@ -697,7 +697,7 @@ public class MacroActivity extends AppCompatActivity {
                 }
                 final JSONArray arrToImport = arr;
                 final JSONArray grpsToImport = grps;
-                new AlertDialog.Builder(this)
+                new CenteredDialogs.Builder(this)
                         .setTitle(getString(R.string.macro_import_confirm2, arr.length(), grps.length()))
                         .setMessage(sb.toString())
                         .setPositiveButton(R.string.macro_ok, (d, w) -> doImport(arrToImport, grpsToImport))
@@ -956,7 +956,7 @@ public class MacroActivity extends AppCompatActivity {
             if (gSelected.contains(g.optString("id"))) sel.add(g);
         }
         if (sel.isEmpty()) return;
-        new AlertDialog.Builder(this)
+        new CenteredDialogs.Builder(this)
                 .setTitle(getString(R.string.macro_group_batch_delete_confirm, sel.size()))
                 .setPositiveButton(R.string.macro_delete, (d, w) -> {
                     for (JSONObject g : sel) MacroStore.removeGroup(this, g.optString("id"));
@@ -1031,7 +1031,7 @@ public class MacroActivity extends AppCompatActivity {
                 startActivity(i);
             }));
             top.addView(iconBtn("export", Night.sub(this), v -> gDoExportOne(g)));
-            top.addView(iconBtn("delete", 0xFFC8473B, v -> new AlertDialog.Builder(this)
+            top.addView(iconBtn("delete", 0xFFC8473B, v -> new CenteredDialogs.Builder(this)
                     .setTitle(getString(R.string.macro_confirm_delete, MacroStore.name(g)))
                     .setPositiveButton(R.string.macro_delete, (dd, ww) -> {
                         MacroStore.removeGroup(this, id);

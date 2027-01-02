@@ -126,7 +126,7 @@ public final class WorkbenchPickDialog {
             }
         });
 
-        AlertDialog picker = new AlertDialog.Builder(ctx)
+        AlertDialog picker = new CenteredDialogs.Builder(ctx)
                 .setTitle(title)
                 .setView(box)
                 .setNegativeButton(R.string.cancel, null)

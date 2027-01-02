@@ -149,7 +149,7 @@ public class WorkbenchSettingsActivity extends AppCompatActivity {
     }
 
     private void deletePreset(final String name, final int idx) {
-        new android.app.AlertDialog.Builder(this)
+        new CenteredDialogs.Builder(this)
                 .setMessage(getString(R.string.wb_preset_delete_confirm, name))
                 .setNegativeButton(R.string.cancel, null)
                 .setPositiveButton(R.string.wb_preset_menu_delete, (d, w) -> {

@@ -5,6 +5,9 @@
     <!-- 底部主按钮（添加步骤）深浅色各自配色 -->
     <color name="fab_slate">#56606E</color>
     <color name="fab_text">#FFFFFF</color>
+    <!-- 填充按钮禁用态（权限已授权等）：浅灰底 + 近白字，保住置灰观感 -->
+    <color name="fab_slate_dis">#D5DAE1</color>
+    <color name="fab_text_dis">#F7F9FA</color>
     <color name="primary_dark">#454D59</color>
     <color name="on_primary">#FFFFFF</color>
     <!-- DayNight 主题容器色：写进资源，夜间目录可覆盖 -->

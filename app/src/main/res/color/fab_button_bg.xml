@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 填充按钮底色选择器：enabled 石板色 / disabled 浅灰（权限已授权等置灰态用；
+     钉死纯色会丢掉 MaterialButton 的禁用态区分，v279 回归实锤） -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_enabled="false" android:color="@color/fab_slate_dis" />
+    <item android:color="@color/fab_slate" />
+</selector>

@@ -157,7 +157,7 @@ public final class WorkbenchPresetEditDialog {
             }
         });
 
-        AlertDialog dlg = new AlertDialog.Builder(ctx)
+        AlertDialog dlg = new CenteredDialogs.Builder(ctx)
                 .setTitle(ctx.getString(R.string.wb_preset_edit_title, presetName))
                 .setView(box)
                 .setNegativeButton(R.string.cancel, null)
@@ -346,7 +346,7 @@ public final class WorkbenchPresetEditDialog {
             box.addView(row, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
-        AlertDialog dlg = new AlertDialog.Builder(ctx)
+        AlertDialog dlg = new CenteredDialogs.Builder(ctx)
                 .setTitle(R.string.wb_pick_preset_title)
                 .setView(box)
                 .create();
@@ -406,7 +406,7 @@ public final class WorkbenchPresetEditDialog {
         box.addView(et, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        AlertDialog dlg = new AlertDialog.Builder(ctx)
+        AlertDialog dlg = new CenteredDialogs.Builder(ctx)
                 .setTitle(title)
                 .setView(box)
                 .setNegativeButton(R.string.cancel, null)

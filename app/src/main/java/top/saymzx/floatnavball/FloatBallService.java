@@ -96,7 +96,7 @@ public class FloatBallService extends Service
     }
 
     // 交互参数
-    private static final float EDGE_ALPHA_FACTOR = 0.5f;   // 半隐藏时透明度系数
+
     private static final float EDGE_VISIBLE_FRACTION = 0.42f; // 半隐藏时露出比例
     private static final float BOTTOM_ZONE_DP = 56f;      // 底部隐藏区高度
     private static final float RECALL_SIZE_DP = 48f;      // 召回点触摸区域
@@ -130,6 +130,8 @@ public class FloatBallService extends Service
     public static final String ACTION_FORCE_ROTATE = "top.saymzx.floatnavball.FORCE_ROTATE";
     // 通知栏「重新显示悬浮球」动作：把球重新显示出来（不用回主页）
     public static final String ACTION_SHOW_BALL = "top.saymzx.floatnavball.action.SHOW_BALL";
+    // 通知栏「隐藏悬浮球」动作（v292）：球在屏时通知按钮切换为隐藏，一键收回召回点态
+    public static final String ACTION_HIDE_BALL = "top.saymzx.floatnavball.action.HIDE_BALL";
     // 定时/Job 兜底拉起用：服务其实还活着时收到它直接忽略，避免重复 showBall
     public static final String ACTION_RESTART_SERVICE = "top.saymzx.floatnavball.action.RESTART_SERVICE";
     private static final int JOB_RESTART_ID = 1001;
@@ -481,6 +483,7 @@ public class FloatBallService extends Service
             tiltContVelY = 0f;
             tiltEdgeTouching = false;
             cancelShake();
+            cancelGesture(); // v292：熄屏同拆摇杆层，防残影层留屏
             faceDownLocked = false;
             faceDownFrameCount = 0;
             backGzBase = 9.8f;
@@ -494,6 +497,8 @@ public class FloatBallService extends Service
     public int onStartCommand(Intent intent, int flags, int startId) {
         boolean wasRunning = running;
         running = true;
+        // v292 自愈：本进程不在手势态却还挂着摇杆层 = 漏拆的残影层，当场拆掉
+        if (!gestureArmed && joystickAttached) restoreBallWindowFromJoystick();
 
         // 每一次 startForegroundService 投递都必须在超时窗内跟一次 startForeground，
         // 否则系统抛 ForegroundServiceDidNotStartInTimeException 崩应用。下面的早退分支
@@ -582,10 +587,20 @@ public class FloatBallService extends Service
         }
         // 服务其实一直活着（running=true）但划卡片后球看不见：光"跳过后台启动流程"没用，
         // 要当场把球重新显示出来。用 showBall(false) 不走淡入动画，避免动画没跑完球还是 alpha=0。
+        if (wasRunning && intent != null && ACTION_HIDE_BALL.equals(intent.getAction())) {
+            // 通知「隐藏悬浮球」：服务还活着时球直接回召回点态（v292）
+            if (ballState != STATE_HIDDEN) hideBallToRecall();
+            return START_STICKY;
+        }
         if (wasRunning && intent != null
                 && (ACTION_RESTART_SERVICE.equals(intent.getAction())
                         || ACTION_SHOW_BALL.equals(intent.getAction()))) {
+            // v292：按当前姿态重挂窗口。只有通知「重新显示悬浮球」(SHOW_BALL) 是明确要弹出；
+            // RESTART（划卡兜底等）不能改姿态——否则兜底重挂刷通知的瞬间球同步退出半隐藏/召回点。
+            int st = ballState;
+            int side = edgeSide;
             showBall(false);
+            if (!ACTION_SHOW_BALL.equals(intent.getAction())) applyBootBallState(st, side);
             return START_STICKY;
         }
 
@@ -604,7 +619,13 @@ public class FloatBallService extends Service
             boolean noAnim = intent != null
                     && (ACTION_RESTART_SERVICE.equals(intent.getAction())
                             || ACTION_SHOW_BALL.equals(intent.getAction()));
+            // v292：进程被杀重建后先记下杀前球态，球显示出来再恢复那个姿态（半隐藏/召回点）
+            int bootState = Prefs.getBallState(this);
+            int bootSide = Prefs.getEdgeSide(this);
+            // 通知「隐藏悬浮球」拉起的进程：直接以隐藏态启动（球挂上即淡出回召回点）
+            if (intent != null && ACTION_HIDE_BALL.equals(intent.getAction())) bootState = STATE_HIDDEN;
             showBall(!noAnim);
+            applyBootBallState(bootState, bootSide);
             refreshShakeSensor();
         } else {
             removeBall();
@@ -908,7 +929,8 @@ public class FloatBallService extends Service
                 removeRecall();
                 removeBall();
             }
-        } else if (Prefs.KEY_SIZE_DP.equals(key) || Prefs.KEY_ALPHA.equals(key)) {
+        } else if (Prefs.KEY_SIZE_DP.equals(key) || Prefs.KEY_ALPHA.equals(key)
+                || Prefs.KEY_EDGE_ALPHA.equals(key)) {
             applySizeAndAlpha();
             if (ballAttached) updateBallWindow();
         } else if (Prefs.KEY_RECALL_SIZE_DP.equals(key) || Prefs.KEY_RECALL_ALPHA.equals(key)
@@ -975,8 +997,22 @@ public class FloatBallService extends Service
                 Prefs.getMaskColor(this, Prefs.KEY_MASK_COLOR_BALL) == Prefs.MASK_BLACK);
     }
 
+    /** 球状态转移统一走这里：内存赋值 + 落盘（v292），进程被杀服务重建后才能恢复杀前姿态。 */
+    private void setBallState(int state) {
+        ballState = state;
+        Prefs.setBallState(this, state);
+        if (state != STATE_EDGE) Prefs.setEdgeSide(this, 0);
+        try {
+            // v292：通知按钮随球态切换显示/隐藏，状态转移后重挂前台通知
+            startForeground(NOTIF_ID, buildNotification());
+        } catch (Throwable ignored) {
+        }
+    }
+
     private void showBall(boolean animateIn) {
         if (!Settings.canDrawOverlays(this)) return;
+        // v292：唤球顺带拆掉可能漏挂的摇杆残影层（与主人清残影手法同路径）
+        if (joystickAttached) cancelGesture();
         // 关键修复：取消淡出/缩放等残留动画，避免它们的 withEndAction 在召回后
         // 又把刚显示的球 remove 掉（曾导致球消失且无法召回）。
         cancelMotion();
@@ -991,7 +1027,7 @@ public class FloatBallService extends Service
         float[] pos = Prefs.getLastPosition(this, def[0], def[1], screenW, screenH, ballSizePx);
         curBallX = pos[0];
         curBallY = pos[1];
-        ballState = STATE_NORMAL;
+        setBallState(STATE_NORMAL);
         edgeSide = 0;
         clampPosition();
         if (curBallY < topGuardPx()) {
@@ -1163,7 +1199,8 @@ public class FloatBallService extends Service
 
     private void applyBallAlpha() {
         if (ballView == null) return;
-        float target = (ballState == STATE_EDGE) ? normalAlpha * EDGE_ALPHA_FACTOR : normalAlpha;
+        // v292：半隐藏透明度独立设置（Prefs），不再跟球透明度乘系数
+        float target = (ballState == STATE_EDGE) ? Prefs.getEdgeAlpha(this) : normalAlpha;
         ballView.setAlpha(target);
     }
 
@@ -1251,7 +1288,7 @@ public class FloatBallService extends Service
                             lastMoveX = mapTouchX(event.getRawX());
                             lastMoveY = mapTouchY(event.getRawY());
                             lastMoveTime = now;
-                            ballState = STATE_NORMAL;
+                            setBallState(STATE_NORMAL);
                             updateBallWindow();
                             applyBallAlpha();
                         }
@@ -2310,6 +2347,8 @@ public class FloatBallService extends Service
     private void scheduleAutoHideIfNeeded() {
         autoHideHandler.removeCallbacks(autoHideRunnable);
         if (dragging || !ballAttached || ballState != STATE_NORMAL) return;
+        // v292：手势蓄力/摇杆态不排自动回睡（回睡藏球与摇杆层竞态会漏拆层留残影）
+        if (gestureArmed || holdInProgress) return;
         // v174：球菜单 / 侧面板开着时不排程——否则 2s 后球收起，forceRemoveMenu 把开着的菜单一起掀掉
         if (menuOpen || panelOpen) return;
         if (!shouldAutoHide()) return;
@@ -2318,8 +2357,8 @@ public class FloatBallService extends Service
 
     private void autoHideNow() {
         // v174：面板/菜单开着时即使有在途倒计时也不执行（双保险）
-        if (!dragging && ballAttached && ballState == STATE_NORMAL
-                && !menuOpen && !panelOpen && shouldAutoHide()) {
+        if (!dragging && ballAttached && ballState == STATE_NORMAL && !gestureArmed
+                && !holdInProgress && !menuOpen && !panelOpen && shouldAutoHide()) {
             hideBallToRecall();
         }
     }
@@ -2694,7 +2733,7 @@ public class FloatBallService extends Service
 
     private void finishShake() {
         shakeThrowing = false;
-        ballState = STATE_NORMAL;
+        setBallState(STATE_NORMAL);
         edgeSide = 0;
         applyBallAlpha();
         saveBallPositionRel();
@@ -2867,7 +2906,7 @@ public class FloatBallService extends Service
             targetX = screenW - ballSizePx - margin;
         }
         curBallY = Math.max(0, Math.min(curBallY, screenH - ballSizePx));
-        ballState = STATE_NORMAL;
+        setBallState(STATE_NORMAL);
         edgeSide = 0;
         applyBallAlpha();
         animateBallTo(targetX, curBallY, SNAP_DURATION_MS, true);
@@ -2968,7 +3007,7 @@ public class FloatBallService extends Service
             if (Prefs.getRightEdgeBehavior(this) == Prefs.EDGE_RECALL) hideBallToRecall();
             else snapToEdge(1);
         } else {
-            ballState = STATE_NORMAL;
+            setBallState(STATE_NORMAL);
             edgeSide = 0;
             applyBallAlpha();
             float targetY = curBallY;
@@ -3033,7 +3072,8 @@ public class FloatBallService extends Service
     /** 顶部守卫常驻动画版：从当前位置吸附到边缘（速度衰减配合 overshoot）。 */
     private void snapToEdge(int side) {
         edgeSide = side;
-        ballState = STATE_EDGE;
+        setBallState(STATE_EDGE);
+        Prefs.setEdgeSide(this, side);
         refreshShakeSensor();
         float targetX;
         if (side < 0) {
@@ -3055,7 +3095,10 @@ public class FloatBallService extends Service
     // ---------------------------------------------------------------- 隐藏 + 召回点
 
     private void hideBallToRecall() {
-        ballState = STATE_HIDDEN;
+        // v292 残影修复：藏球时摇杆层若还挂着先拆掉——全屏不可触窗留屏上就是残影
+        // （主人实机：长按/手势期间自动隐藏等路径漏拆摇杆层，点残影无反应）
+        if (joystickAttached) cancelGesture();
+        setBallState(STATE_HIDDEN);
         refreshShakeSensor();
         // 记住当前位置以便召回（相对比例）
         saveBallPositionRel();
@@ -3130,6 +3173,26 @@ public class FloatBallService extends Service
         }
         // #8 同时铺一条全宽隐形触摸带：找不到小圆点时，在底部任意处点按/上滑都能召回
         showRecallStrip();
+    }
+
+    /** 服务重建后恢复杀前球态（v292）：半隐藏→回边缘半隐藏；召回点→球保持隐藏只显召回点。 */
+    private void applyBootBallState(int state, int side) {
+        // 先取消 showBall 刚起的淡入动画：否则它在途把 alpha 拉回 full，半隐藏姿态被动画顶掉
+        if (ballView != null) ballView.animate().cancel();
+        if (state == STATE_EDGE) {
+            setBallState(STATE_EDGE);
+            Prefs.setEdgeSide(this, side);
+            edgeSide = side;
+            curBallX = side < 0
+                    ? -ballSizePx * (1f - EDGE_VISIBLE_FRACTION)
+                    : screenW - ballSizePx * EDGE_VISIBLE_FRACTION;
+            updateBallWindow();
+            applyBallAlpha();
+        } else if (state == STATE_HIDDEN) {
+            // 球刚被 showBall 挂上：alpha 先压 0，淡出动画不闪
+            if (ballView != null) ballView.setAlpha(0f);
+            hideBallToRecall();
+        }
     }
 
     private void recallBall() {
@@ -4029,7 +4092,7 @@ public class FloatBallService extends Service
                 getString(R.string.force_rotate_angle_90),
                 getString(R.string.force_rotate_angle_270)
         };
-        android.app.AlertDialog dlg = new android.app.AlertDialog.Builder(this)
+        android.app.AlertDialog dlg = new CenteredDialogs.Builder(this)
                 .setTitle(R.string.act_force_rotate)
                 .setItems(items, (d, which) -> startForceRotate(pkg, which == 0 ? 90 : 270))
                 .setNegativeButton(R.string.cancel, null)
@@ -4142,7 +4205,7 @@ public class FloatBallService extends Service
             }
         });
 
-        android.app.AlertDialog picker = new android.app.AlertDialog.Builder(this)
+        android.app.AlertDialog picker = new CenteredDialogs.Builder(this)
                 .setTitle(title)
                 .setView(box)
                 .setNegativeButton(R.string.cancel, null)
@@ -4244,7 +4307,7 @@ public class FloatBallService extends Service
             }
         });
 
-        android.app.AlertDialog picker = new android.app.AlertDialog.Builder(this)
+        android.app.AlertDialog picker = new CenteredDialogs.Builder(this)
                 .setTitle(R.string.macro_fav_title)
                 .setView(box)
                 .setNegativeButton(R.string.cancel, null)
@@ -4300,7 +4363,7 @@ public class FloatBallService extends Service
         final String floatText = getString(R.string.panel_app_float);
         final String wbText = getString(R.string.panel_app_workbench);
         final String infoText = getString(R.string.panel_app_info);
-        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
+        android.app.AlertDialog dialog = new CenteredDialogs.Builder(this)
                 .setTitle(label)
                 .setItems(items, (d, which) -> {
                     String it = items[which];
@@ -4926,7 +4989,7 @@ public class FloatBallService extends Service
             }
         });
 
-        addDialog = new android.app.AlertDialog.Builder(this)
+        addDialog = new CenteredDialogs.Builder(this)
                 .setTitle(R.string.panel_add_app)
                 .setView(box)
                 .setNegativeButton(R.string.cancel, null)
@@ -5361,20 +5424,29 @@ public class FloatBallService extends Service
     }
 
     private Notification buildNotification() {
-        // 通知栏快捷动作：重新显示悬浮球（球没了时不用点进主页，一键把服务重新拉起来）
+        // 通知栏快捷动作（v292）：按钮随球态切换——球在屏=「隐藏悬浮球」，藏起来=「重新显示悬浮球」
+        boolean hidden = ballState == STATE_HIDDEN;
         Intent showIntent = new Intent(this, FloatBallService.class);
         showIntent.setAction(ACTION_SHOW_BALL);
         PendingIntent showPi = PendingIntent.getService(this, 1, showIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        return new NotificationCompat.Builder(this, CHANNEL_ID)
+        NotificationCompat.Builder b = new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(getString(R.string.notif_title))
                 .setContentText(getString(R.string.notif_text))
-                // 点通知本体也直接重新显示悬浮球（原来点本体是进主页；展开后的动作按钮同样保留）
+                // 点通知本体直接重新显示悬浮球（球在时幂等无副作用）
                 .setContentIntent(showPi)
-                .addAction(0, "重新显示悬浮球", showPi)
                 .setOngoing(true)
-                .setPriority(NotificationCompat.PRIORITY_LOW)
-                .build();
+                .setPriority(NotificationCompat.PRIORITY_LOW);
+        if (hidden) {
+            b.addAction(0, getString(R.string.notif_show_ball), showPi);
+        } else {
+            Intent hideIntent = new Intent(this, FloatBallService.class);
+            hideIntent.setAction(ACTION_HIDE_BALL);
+            PendingIntent hidePi = PendingIntent.getService(this, 2, hideIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            b.addAction(0, getString(R.string.notif_hide_ball), hidePi);
+        }
+        return b.build();
     }
 }

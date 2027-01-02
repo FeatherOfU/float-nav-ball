@@ -366,6 +366,18 @@
                             android:layout_weight="1"
                             android:text="@string/edge_recall" />
                     </LinearLayout>
+
+                    <TextView
+                        style="@style/BodyText"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:text="@string/edge_alpha_label" />
+
+                    <com.google.android.material.slider.Slider
+                        android:id="@+id/sliderEdgeAlpha"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content" />
                 </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>

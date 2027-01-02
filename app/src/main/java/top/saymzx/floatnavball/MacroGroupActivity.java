@@ -165,7 +165,7 @@ public class MacroGroupActivity extends AppCompatActivity {
             if (selected.contains(g.optString("id"))) sel.add(g);
         }
         if (sel.isEmpty()) return;
-        new AlertDialog.Builder(this)
+        new CenteredDialogs.Builder(this)
                 .setTitle(getString(R.string.macro_group_batch_delete_confirm, sel.size()))
                 .setPositiveButton(R.string.macro_delete, (d, w) -> {
                     for (JSONObject g : sel) MacroStore.removeGroup(this, g.optString("id"));
@@ -250,7 +250,7 @@ public class MacroGroupActivity extends AppCompatActivity {
                 one.add(g);
                 doExport(one);
             }));
-            top.addView(iconBtn("delete", 0xFFC8473B, v -> new AlertDialog.Builder(this)
+            top.addView(iconBtn("delete", 0xFFC8473B, v -> new CenteredDialogs.Builder(this)
                     .setTitle(getString(R.string.macro_confirm_delete, MacroStore.name(g)))
                     .setPositiveButton(R.string.macro_delete, (dd, ww) -> {
                         MacroStore.removeGroup(this, id);
@@ -368,7 +368,7 @@ public class MacroGroupActivity extends AppCompatActivity {
                     Toast.makeText(this, R.string.macro_import_empty, Toast.LENGTH_SHORT).show();
                     return;
                 }
-                new AlertDialog.Builder(this)
+                new CenteredDialogs.Builder(this)
                         .setTitle(getString(R.string.macro_import_confirm2, arr.length(), grps.length()))
                         .setPositiveButton(R.string.macro_ok, (d, w) -> {
                             int[] r = MacroTransfer.importInto(this, arr, grps);

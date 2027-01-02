@@ -333,7 +333,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
         rebuildRef[0].run();
         android.widget.ScrollView sv = new android.widget.ScrollView(this);
         sv.addView(content);
-        AlertDialog dlg = new AlertDialog.Builder(this).setTitle(title).setView(sv).show();
+        AlertDialog dlg = new CenteredDialogs.Builder(this).setTitle(title).setView(sv).show();
         WorkbenchPresetEditDialog.roundWindow(dlg); // 圆角窗，跟工作台弹窗同档
     }
 
@@ -459,7 +459,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
         et.setText(customName(st));
         et.setHint(R.string.macro_group_step_name_hint);
         et.setSingleLine(true);
-        new AlertDialog.Builder(this).setTitle(R.string.macro_group_step_name_title)
+        new CenteredDialogs.Builder(this).setTitle(R.string.macro_group_step_name_title)
                 .setView(et)
                 .setPositiveButton(R.string.macro_ok, (d, w) -> {
                     String s = et.getText().toString().trim();
@@ -917,7 +917,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
     private void confirmDissolveSwitch(final JSONObject st, final List<JSONObject> list, final int idx,
                                        final Runnable persist) {
         final int n = subList(st, "steps").size();
-        new AlertDialog.Builder(this)
+        new CenteredDialogs.Builder(this)
                 .setTitle(getString(R.string.macro_group_switch_dissolve_confirm, n))
                 .setPositiveButton(R.string.macro_group_switch_dissolve,
                         (d, w) -> dissolveSwitch(st, list, idx, persist))
@@ -939,7 +939,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
     private void confirmDeleteSelected() {
         if (selList == null) return;
         final int n = selSteps.size();
-        new AlertDialog.Builder(this)
+        new CenteredDialogs.Builder(this)
                 .setTitle(getString(R.string.macro_group_sel_del_confirm, n))
                 .setPositiveButton(R.string.macro_delete, (d, w) -> {
                     for (int i = selList.size() - 1; i >= 0; i--) {
@@ -955,7 +955,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
     private void deleteStep(final JSONObject st, final List<JSONObject> list, final int idx,
                             final Runnable persist) {
         // 删除弹确认框（跟宏/组合列表页同款交互），确认后才移除
-        new AlertDialog.Builder(this)
+        new CenteredDialogs.Builder(this)
                 .setTitle(getString(R.string.macro_confirm_delete, stepName(st)))
                 .setPositiveButton(R.string.macro_delete, (d, w) -> {
                     try {
@@ -1389,7 +1389,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
             }));
         }
         sv.addView(list);
-        dlg[0] = new AlertDialog.Builder(this)
+        dlg[0] = new CenteredDialogs.Builder(this)
                 .setTitle(R.string.macro_group_add_step)
                 .setView(sv)
                 .setNegativeButton(R.string.macro_cancel, null)
@@ -1511,7 +1511,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
             String id = ms.get(i).optString("id");
             labels[i] = MacroStore.name(ms.get(i)) + (replace && id.equals(curId) ? "  ✓" : "");
         }
-        new AlertDialog.Builder(this)
+        new CenteredDialogs.Builder(this)
                 .setTitle(replace ? R.string.macro_group_replace_macro : R.string.macro_group_pick_macro_title)
                 .setItems(labels, (d, w) -> {
                     JSONObject st = new JSONObject();
@@ -1557,7 +1557,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
             String id = cand.get(i).optString("id");
             labels[i] = MacroStore.name(cand.get(i)) + (replace && id.equals(curId) ? "  ✓" : "");
         }
-        new AlertDialog.Builder(this)
+        new CenteredDialogs.Builder(this)
                 .setTitle(replace ? R.string.macro_group_replace_group : R.string.macro_group_pick_group_title)
                 .setItems(labels, (d, w) -> {
                     JSONObject st = new JSONObject();
@@ -1602,7 +1602,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
             final EditText et = new EditText(this);
             et.setInputType(InputType.TYPE_CLASS_NUMBER);
             et.setText(String.valueOf(st.optInt("times", 3)));
-            new AlertDialog.Builder(this).setTitle(R.string.macro_group_times_title).setView(et)
+            new CenteredDialogs.Builder(this).setTitle(R.string.macro_group_times_title).setView(et)
                     .setPositiveButton(R.string.macro_ok, (d, w) -> {
                         try { putSafe(st, "times", Math.max(0, Integer.parseInt(et.getText().toString().trim()))); }
                         catch (Throwable ignored) {}
@@ -1665,7 +1665,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
                 getString(R.string.macro_group_runctl_restart) + (modes[2].equals(cur) ? "  ✓" : ""),
                 getString(R.string.macro_group_jump_title) + (modes[3].equals(cur) ? "  ✓" : ""),
         };
-        new AlertDialog.Builder(this).setTitle(R.string.macro_group_runctl_title)
+        new CenteredDialogs.Builder(this).setTitle(R.string.macro_group_runctl_title)
                 .setItems(shown, (d, w) -> {
                     try {
                         putSafe(st, "type", "runctl");
@@ -1693,7 +1693,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
         box.addView(tEt);
         box.addView(bEt);
         box.addView(smallText("占位符：{组合名} {时间} {电量} {前台应用}", Night.ter(this), 11f, null));
-        new AlertDialog.Builder(this).setTitle(R.string.macro_group_notify_edit_title)
+        new CenteredDialogs.Builder(this).setTitle(R.string.macro_group_notify_edit_title)
                 .setView(box)
                 .setPositiveButton(R.string.macro_ok, (d, w) -> {
                     try {
@@ -1713,7 +1713,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
         et.setInputType(InputType.TYPE_CLASS_NUMBER);
         et.setText(String.valueOf(st.optInt("retries", 20)));
         et.setHint(R.string.macro_group_wait_retries_hint);
-        new AlertDialog.Builder(this).setTitle(R.string.macro_group_wait_retries_title).setView(et)
+        new CenteredDialogs.Builder(this).setTitle(R.string.macro_group_wait_retries_title).setView(et)
                 .setPositiveButton(R.string.macro_ok, (d, w) -> {
                     try {
                         putSafe(st, "retries",
@@ -1739,7 +1739,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
         final EditText et = new EditText(this);
         et.setInputType(InputType.TYPE_CLASS_TEXT);
         et.setText(st.optString("gap", "0"));
-        new AlertDialog.Builder(this).setTitle(titleRes).setView(et)
+        new CenteredDialogs.Builder(this).setTitle(titleRes).setView(et)
                 .setPositiveButton(R.string.macro_ok, (d, w) -> {
                     String raw = et.getText().toString().trim();
                     if (raw.isEmpty()) raw = "0";
@@ -1780,7 +1780,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
         row.addView(es, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         row.addView(unitText("秒"));
-        new AlertDialog.Builder(this).setTitle(R.string.macro_group_countdown_dur_title).setView(row)
+        new CenteredDialogs.Builder(this).setTitle(R.string.macro_group_countdown_dur_title).setView(row)
                 .setPositiveButton(R.string.macro_ok, (d, w) -> {
                     try {
                         double hh = Math.max(0, Double.parseDouble(orZero(eh.getText().toString())));
@@ -1875,7 +1875,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
             }));
         }
         sv.addView(list);
-        dlg[0] = new AlertDialog.Builder(this)
+        dlg[0] = new CenteredDialogs.Builder(this)
                 .setTitle(R.string.macro_group_cond_title)
                 .setView(sv)
                 .setNegativeButton(R.string.macro_cancel, null)
@@ -1927,7 +1927,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
                 getString(R.string.macro_group_cond_image_test),
                 getString(R.string.macro_group_cond_image_clear)
         };
-        new AlertDialog.Builder(this).setTitle(R.string.macro_group_cond_image)
+        new CenteredDialogs.Builder(this).setTitle(R.string.macro_group_cond_image)
                 .setItems(items, (d, w) -> {
                     switch (w) {
                         case 0:
@@ -1961,7 +1961,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
                 getString(R.string.macro_group_cond_text_test),
                 getString(R.string.macro_group_cond_text_clear)
         };
-        new AlertDialog.Builder(this).setTitle(R.string.macro_group_cond_text)
+        new CenteredDialogs.Builder(this).setTitle(R.string.macro_group_cond_text)
                 .setItems(items, (d, w) -> {
                     switch (w) {
                         case 0:
@@ -1988,7 +1988,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
     private void pickTextTarget(final JSONObject cond) {
         final EditText et = new EditText(this);
         et.setText(cond.optString("text", ""));
-        new AlertDialog.Builder(this).setTitle(R.string.macro_group_cond_text_set_title).setView(et)
+        new CenteredDialogs.Builder(this).setTitle(R.string.macro_group_cond_text_set_title).setView(et)
                 .setPositiveButton(R.string.macro_ok, (d, w) -> {
                     putSafe(cond, "text", et.getText().toString().trim());
                     render();
@@ -2012,7 +2012,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
         final EditText et = new EditText(this);
         et.setInputType(InputType.TYPE_CLASS_NUMBER);
         et.setText(String.valueOf(cond.optInt("thr", 80)));
-        new AlertDialog.Builder(this).setTitle(R.string.macro_group_cond_image_thresh_title).setView(et)
+        new CenteredDialogs.Builder(this).setTitle(R.string.macro_group_cond_image_thresh_title).setView(et)
                 .setPositiveButton(R.string.macro_ok, (d, w) -> {
                     try {
                         putSafe(cond, "thr", Math.max(0, Math.min(100,
@@ -2087,7 +2087,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
         rebuildRef[0].run();
         android.widget.ScrollView sc = new android.widget.ScrollView(this);
         sc.addView(list);
-        holder[0] = new AlertDialog.Builder(this).setTitle(R.string.macro_group_jump_title)
+        holder[0] = new CenteredDialogs.Builder(this).setTitle(R.string.macro_group_jump_title)
                 .setView(sc)
                 .setNegativeButton(R.string.macro_cancel, null)
                 .create();
@@ -2395,7 +2395,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
         add.setPadding(dp(4), dp(8), dp(4), dp(10));
         box.addView(add);
         // v167：改动即时生效，确定/取消都不要，点窗外关窗
-        new AlertDialog.Builder(this).setTitle(R.string.macro_group_choose_title)
+        new CenteredDialogs.Builder(this).setTitle(R.string.macro_group_choose_title)
                 .setView(box)
                 .show();
     }
@@ -2419,7 +2419,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
                 getString(R.string.macro_group_add_action),
                 getString(R.string.macro_group_add_group)
         };
-        new AlertDialog.Builder(this).setTitle(R.string.macro_group_choose_title)
+        new CenteredDialogs.Builder(this).setTitle(R.string.macro_group_choose_title)
                 .setItems(items, (d, w) -> {
                     switch (w) {
                         case 0: pickMacro(subs, -1, sync, false, ""); break;
@@ -2457,7 +2457,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
         te.setInputType(InputType.TYPE_CLASS_TEXT);
         te.setText(same ? old.optString("to", "22:00") : "22:00");
         box.addView(te);
-        final AlertDialog dlg = new AlertDialog.Builder(this)
+        final AlertDialog dlg = new CenteredDialogs.Builder(this)
                 .setTitle(R.string.macro_group_cond_time_title)
                 .setView(box)
                 .setPositiveButton(R.string.macro_ok, null)
@@ -2488,7 +2488,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
                 getString(R.string.macro_group_cond_charging_now) + (cur ? "  ✓" : ""),
                 getString(R.string.macro_group_cond_charging_no) + (!cur ? "  ✓" : "")
         };
-        new AlertDialog.Builder(this).setTitle(R.string.macro_group_cond_charging)
+        new CenteredDialogs.Builder(this).setTitle(R.string.macro_group_cond_charging)
                 .setItems(opts, (d, w) -> {
                     JSONObject nc = new JSONObject();
                     putSafe(nc, "kind", "charging");
@@ -2506,7 +2506,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
                 getString(R.string.macro_group_cond_wifi_on) + (cur ? "  ✓" : ""),
                 getString(R.string.macro_group_cond_wifi_off) + (!cur ? "  ✓" : "")
         };
-        new AlertDialog.Builder(this).setTitle(R.string.macro_group_cond_wifi)
+        new CenteredDialogs.Builder(this).setTitle(R.string.macro_group_cond_wifi)
                 .setItems(opts, (d, w) -> {
                     JSONObject nc = new JSONObject();
                     putSafe(nc, "kind", "wifi");
@@ -2523,7 +2523,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
                 getString(R.string.macro_group_count_inc) + (replace && "inc".equals(curOp) ? "  ✓" : ""),
                 getString(R.string.macro_group_count_reset) + (replace && "reset".equals(curOp) ? "  ✓" : "")
         };
-        new AlertDialog.Builder(this)
+        new CenteredDialogs.Builder(this)
                 .setTitle(replace ? R.string.macro_group_counter_edit : R.string.macro_group_pick_counter_title)
                 .setItems(opts, (d, w) -> {
                     JSONObject st = new JSONObject();
@@ -2541,7 +2541,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
         final EditText et = new EditText(this);
         et.setInputType(InputType.TYPE_CLASS_NUMBER);
         et.setText(String.valueOf(same ? old.optInt("value", 3) : 3));
-        new AlertDialog.Builder(this).setTitle(R.string.macro_group_cond_count_title).setView(et)
+        new CenteredDialogs.Builder(this).setTitle(R.string.macro_group_cond_count_title).setView(et)
                 .setPositiveButton(R.string.macro_ok, (d, w) -> {
                     int v;
                     try { v = Integer.parseInt(et.getText().toString().trim()); }
@@ -2564,13 +2564,13 @@ public class MacroGroupEditActivity extends AppCompatActivity {
                 getString(R.string.macro_group_cond_battery_lt) + ("lt".equals(curCmp) ? "  ✓" : ""),
                 getString(R.string.macro_group_cond_battery_gt) + ("gt".equals(curCmp) ? "  ✓" : "")
         };
-        new AlertDialog.Builder(this).setTitle(R.string.macro_group_cond_battery_cmp)
+        new CenteredDialogs.Builder(this).setTitle(R.string.macro_group_cond_battery_cmp)
                 .setItems(opts, (d, w) -> {
                     final String cmp = w == 0 ? "lt" : "gt";
                     final EditText et = new EditText(this);
                     et.setInputType(InputType.TYPE_CLASS_NUMBER);
                     et.setText(String.valueOf(cmp.equals(curCmp) ? curVal : (w == 0 ? 20 : 80)));
-                    new AlertDialog.Builder(this)
+                    new CenteredDialogs.Builder(this)
                             .setTitle(R.string.macro_group_cond_battery_title).setView(et)
                             .setPositiveButton(R.string.macro_ok, (d2, w2) -> {
                                 int v;
@@ -2590,7 +2590,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
     private void pickCondOrientation(final JSONObject st) {
         final String[] opts = {getString(R.string.macro_group_cond_landscape),
                 getString(R.string.macro_group_cond_portrait)};
-        new AlertDialog.Builder(this).setTitle(R.string.macro_group_cond_orient)
+        new CenteredDialogs.Builder(this).setTitle(R.string.macro_group_cond_orient)
                 .setItems(opts, (d, w) -> {
                     JSONObject c = new JSONObject();
                     putSafe(c, "kind", "orientation");
@@ -2605,7 +2605,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
         if (apps.isEmpty()) { Toast.makeText(this, R.string.panel_no_apps, Toast.LENGTH_SHORT).show(); return; }
         final String[] labels = new String[apps.size()];
         for (int i = 0; i < apps.size(); i++) labels[i] = apps.get(i).label;
-        new AlertDialog.Builder(this).setTitle(R.string.macro_group_cond_pick_app)
+        new CenteredDialogs.Builder(this).setTitle(R.string.macro_group_cond_pick_app)
                 .setItems(labels, (d, w) -> {
                     JSONObject c = new JSONObject();
                     putSafe(c, "kind", "foreground");
@@ -2627,7 +2627,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
             Toast.makeText(this, R.string.macro_log_none, Toast.LENGTH_SHORT).show();
             return;
         }
-        new AlertDialog.Builder(this)
+        new CenteredDialogs.Builder(this)
                 .setTitle(R.string.macro_log_title)
                 .setMessage(formatRunLog(log))
                 .setPositiveButton(R.string.macro_ok, null)
@@ -2709,7 +2709,7 @@ public class MacroGroupEditActivity extends AppCompatActivity {
         rg.addView(rbAbort);
         rg.check("abort".equals(failMode) ? 2 : 1);
         box.addView(rg);
-        new AlertDialog.Builder(this).setTitle(R.string.macro_group_loop_title).setView(box)
+        new CenteredDialogs.Builder(this).setTitle(R.string.macro_group_loop_title).setView(box)
                 .setPositiveButton(R.string.macro_ok, (d, w) -> {
                     try { repeat = Math.max(0, Integer.parseInt(rep.getText().toString().trim())); } catch (Throwable ignored) {}
                     try { interval = Math.max(0, Long.parseLong(iv.getText().toString().trim())); } catch (Throwable ignored) {}

@@ -427,6 +427,26 @@ public final class Prefs {
         get(ctx).edit().putInt(KEY_RIGHT_EDGE_BEHAVIOR, clampInt(behavior, 0, 1)).apply();
     }
 
+    // ---- 球运行态（v292）：半隐藏/召回点状态落盘，进程被杀服务重建后恢复杀前姿态 ----
+    public static final String KEY_BALL_STATE = "ball_runtime_state";
+    public static final String KEY_EDGE_SIDE = "ball_edge_side";
+
+    public static int getBallState(Context ctx) {
+        return clampInt(get(ctx).getInt(KEY_BALL_STATE, 0), 0, 2);
+    }
+
+    public static void setBallState(Context ctx, int state) {
+        get(ctx).edit().putInt(KEY_BALL_STATE, clampInt(state, 0, 2)).apply();
+    }
+
+    public static int getEdgeSide(Context ctx) {
+        return get(ctx).getInt(KEY_EDGE_SIDE, 0);
+    }
+
+    public static void setEdgeSide(Context ctx, int side) {
+        get(ctx).edit().putInt(KEY_EDGE_SIDE, side).apply();
+    }
+
     // ---- 崩溃日志（诊断用）：闪退时存堆栈，下次打开弹窗显示 ----
     public static final String KEY_CRASH_LOG = "crash_log";
     public static void saveCrashLog(Context ctx, String log) {
@@ -791,6 +811,23 @@ public final class Prefs {
 
     public static void setAlpha(Context ctx, float alpha) {
         get(ctx).edit().putFloat(KEY_ALPHA, clamp(alpha, MIN_ALPHA, MAX_ALPHA)).apply();
+    }
+
+    // ---- 半隐藏透明度（v292）：与球透明度解耦独立调节；老设备首读按球透明度×0.5 系数迁移 ----
+    // 下限比球透明度更低（5%）：半隐藏态可以更淡
+    public static final float MIN_EDGE_ALPHA = 0.05f;
+    public static final String KEY_EDGE_ALPHA = "ball_edge_alpha";
+
+    public static float getEdgeAlpha(Context ctx) {
+        android.content.SharedPreferences sp = get(ctx);
+        float v = sp.contains(KEY_EDGE_ALPHA)
+                ? sp.getFloat(KEY_EDGE_ALPHA, MIN_EDGE_ALPHA)
+                : getAlpha(ctx) * 0.5f;
+        return clamp(v, MIN_EDGE_ALPHA, MAX_ALPHA);
+    }
+
+    public static void setEdgeAlpha(Context ctx, float alpha) {
+        get(ctx).edit().putFloat(KEY_EDGE_ALPHA, clamp(alpha, MIN_EDGE_ALPHA, MAX_ALPHA)).apply();
     }
 
     public static final String KEY_POS_RATIO_X = "ball_pos_rx";

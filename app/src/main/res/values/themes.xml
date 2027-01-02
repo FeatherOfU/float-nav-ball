@@ -18,12 +18,14 @@
     </style>
 
     <style name="FabSlateButton" parent="Widget.Material3.Button">
-        <item name="backgroundTint">@color/fab_slate</item>
-        <item name="android:textColor">@color/fab_text</item>
+        <!-- 底色/字色走选择器：纯色会丢 MaterialButton 禁用态区分（已授权按钮不置灰的回归） -->
+        <item name="backgroundTint">@color/fab_button_bg</item>
+        <item name="android:textColor">@color/fab_button_text</item>
     </style>
 
     <style name="RoundDialog" parent="@android:style/Theme.DeviceDefault.Light.Dialog.Alert">
         <item name="android:windowBackground">@drawable/dialog_round_bg</item>
+
         <!-- 按钮/单选等着色收回 app 主色：ColorOS dialog 的 accent 不带字色，得盖按钮样式 -->
         <item name="android:colorAccent">@color/primary</item>
         <item name="android:colorPrimary">@color/primary</item>

@@ -160,12 +160,13 @@ public class NavBallView extends View {
         // v152：阴影层挂帧顶（摇杆态也带阴影不闪）；窗已留 7dp 边距容纳扩散，不被裁
         if (shadowRing) {
             // v286：阴影加重一档（浓度 12%→25%、模糊 7dp、下移 1.5dp），主人嫌太淡
+            // v292：imagePaint 不能再挂投影层——shader+shadowLayer 组合在部分 OEM 管线上
+            // 会把 shader 内容（手/发梢等浅色像素）溢到裁切圆外（主人实机抓：手出球、
+            // 关阴影即消失）。图像模式投影裙改由下面 fillPaint 底圆独担，观感不变。
             fillPaint.setShadowLayer(dp(7f), 0f, dp(1.5f), 0x40000000);
-            imagePaint.setShadowLayer(dp(7f), 0f, dp(1.5f), 0x40000000);
         } else {
             // v153：关阴影必须清残留投影层（v152 删了清除逻辑致关了阴影还在，主人实机抓）
             fillPaint.setShadowLayer(0f, 0f, 0f, 0);
-            imagePaint.setShadowLayer(0f, 0f, 0f, 0);
         }
         if (gestureArmed) {
             drawJoystick(canvas, cx, cy);
